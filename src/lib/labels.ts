@@ -1,0 +1,98 @@
+import type {
+  DishCategory,
+  FamilyRole,
+  IngredientUnit,
+  MealSlot,
+  ShoppingCategory,
+} from "@prisma/client";
+
+export const FAMILY_ROLE_LABELS: Record<FamilyRole, string> = {
+  OWNER: "Właściciel",
+  MEMBER: "Członek",
+};
+
+export const DISH_CATEGORY_LABELS: Record<DishCategory, string> = {
+  BREAKFAST: "Śniadanie",
+  SOUP: "Zupa",
+  MAIN_COURSE: "Drugie danie",
+  ONE_POT: "Obiad jednodaniowy",
+  DINNER: "Kolacja",
+  SNACK_DESSERT: "Przekąska/Deser",
+};
+
+export const INGREDIENT_UNIT_LABELS: Record<IngredientUnit, string> = {
+  G: "g",
+  KG: "kg",
+  ML: "ml",
+  L: "l",
+  SZT: "szt",
+  LYZKA: "łyżka",
+  LYZECZKA: "łyżeczka",
+  SZKLANKA: "szklanka",
+  OPAKOWANIE: "opakowanie",
+};
+
+export const SHOPPING_CATEGORY_LABELS: Record<ShoppingCategory, string> = {
+  PRODUCE: "Warzywa i owoce",
+  MEAT_FISH: "Mięso i ryby",
+  DAIRY: "Nabiał",
+  BAKERY: "Pieczywo",
+  DRY_GOODS: "Produkty sypkie",
+  SPICES: "Przyprawy",
+  OTHER: "Inne",
+};
+
+export const SHOPPING_CATEGORY_ORDER: readonly ShoppingCategory[] = [
+  "PRODUCE",
+  "MEAT_FISH",
+  "DAIRY",
+  "BAKERY",
+  "DRY_GOODS",
+  "SPICES",
+  "OTHER",
+];
+
+export const MEAL_SLOT_LABELS: Record<MealSlot, string> = {
+  BREAKFAST: "Śniadanie",
+  SOUP: "Zupa",
+  MAIN: "Obiad / Drugie danie",
+  DINNER: "Kolacja",
+  SNACK: "Przekąska",
+};
+
+export const MEAL_SLOT_ORDER: readonly MealSlot[] = [
+  "BREAKFAST",
+  "SOUP",
+  "MAIN",
+  "DINNER",
+  "SNACK",
+];
+
+export const DIET_OPTIONS = [
+  { value: "STANDARD", label: "Standardowa" },
+  { value: "VEGETARIAN", label: "Wegetariańska" },
+  { value: "VEGAN", label: "Wegańska" },
+  { value: "GLUTEN_FREE", label: "Bez glutenu" },
+  { value: "LACTOSE_FREE", label: "Bez laktozy" },
+  { value: "KETO", label: "Keto" },
+  { value: "LOW_CALORIE", label: "Niskokaloryczna" },
+  { value: "KID_FRIENDLY", label: "Przyjazna dzieciom" },
+] as const;
+
+export const DIFFICULTY_OPTIONS = [
+  { value: "ANY", label: "Dowolny" },
+  { value: "EASY", label: "Proste" },
+  { value: "MEDIUM", label: "Średnie" },
+  { value: "ADVANCED", label: "Ambitne" },
+] as const;
+
+export const COOKING_METHOD_OPTIONS = [
+  { value: "ANY", label: "Dowolny" },
+  { value: "ONE_POT", label: "Jednogarnkowe" },
+  { value: "OVEN", label: "Z piekarnika" },
+  { value: "PAN", label: "Z patelni" },
+  { value: "BOILED_STEAM", label: "Gotowane / na parze" },
+  { value: "NO_COOK", label: "Bez gotowania / na zimno" },
+  { value: "AIRFRYER", label: "Airfryer" },
+  { value: "GRILL", label: "Grill" },
+] as const;

@@ -1,0 +1,246 @@
+# 01-PRD: Specyfikacja Produktu (Planer Posiłków)
+
+## 1. Cel i wizja produktu
+
+**Planer Posiłków** to kompletna, bezpieczna, responsywna aplikacja webowa (RWD + PWA) w 100% w języku polskim, przeznaczona do wspólnego planowania domowych obiadów i codziennych posiłków przez członków jednej rodziny. Aplikacja jest oparta wyłącznie o darmowe rozwiązania open-source i zaprojektowana do samodzielnego hostowania (self-hosted, np. na domowym serwerze Proxmox za zewnętrznym tunelem Cloudflare).
+
+### Główne założenia produktowe
+- **Współpraca rodzinna:** Wszystkie dane (baza potraw, kalendarz posiłków, listy zakupów) są współdzielone w ramach jednej Rodziny (`Family`).
+- **Mobile-first + Desktop:** Wygodne planowanie tygodniowe na dużym ekranie oraz szybkie korzystanie z kalendarza i „Trybu Sklepu” na telefonie (PWA z możliwością dodania do ekranu głównego).
+- **Wsparcie AI bez uzależnienia od jednego modelu:** Integracja z OpenAI Responses API umożliwia dynamiczny wybór modelu w ustawieniach Rodziny, generowanie przepisów, inspiracji kulinarnych oraz automatyczne układanie planu tygodniowego z poszanowaniem domowych preferencji.
+- **Przewidywalność i kontrola użytkownika:** AI pełni rolę asystenta – każda propozycja (uzupełnienie składników, pomysł na obiad, automatyczny plan tygodnia) przechodzi przez podgląd przed zapisem do bazy lub kalendarza.
+
+---
+
+## 2. Role użytkowników i model dostępu
+
+Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
+
+| Rola | Opis | Uprawnienia |
+| --- | --- | --- |
+| `OWNER` | Założyciel Rodziny (automatycznie przypisywana przy utworzeniu nowej Rodziny) | Pełny CRUD potraw, kalendarza, list zakupów i generatorów AI; dodatkowo zarządzanie Rodziną (zmiana nazwy, rotacja kodu zaproszenia `inviteCode`, przegląd/usuwanie członków, konfiguracja ustawień AI i test połączenia z OpenAI). |
+| `MEMBER` | Członek Rodziny (dołącza za pomocą kodu zaproszenia) | Pełny CRUD potraw, kalendarza, list zakupów, generatorów i auto-planera AI; podgląd członków Rodziny oraz podgląd aktualnie wybranego modelu AI (bez możliwości modyfikacji ustawień AI i rotacji kodu zaproszenia). Możliwość opuszczenia Rodziny. |
+
+> [!NOTE]
+> Użytkownik po rejestracji nie należy jeszcze do żadnej Rodziny (`familyId = null`), dopóki podczas kroku onboardingowego nie utworzy nowej Rodziny albo nie dołączy do istniejącej przy użyciu kodu zaproszenia.
+
+---
+
+## 3. Wymagania funkcjonalne i User Stories
+
+### Moduł A: Konta użytkowników, Rodzina i Ustawienia AI
+
+#### User Stories
+- **US-A1:** Jako nowy użytkownik chcę zarejestrować konto (email, imię, hasło min. 10 znaków), aby bezpiecznie korzystać z aplikacji.
+- **US-A2:** Jako zalogowany użytkownik bez rodziny chcę utworzyć nową Rodzinę (otrzymując losowy kod zaproszenia) lub dołączyć do istniejącej Rodziny wpisując kod zaproszenia.
+- **US-A3:** Jako `OWNER` Rodziny chcę skopiować kod zaproszenia dla bliskich oraz zrotować go w dowolnym momencie, aby unieważnić stary kod.
+- **US-A4:** Jako `OWNER` Rodziny chcę pobrać listę aktualnie dostępnych modeli tekstowych z OpenAI, wybrać model (lub podać własne ID modelu) oraz przetestować połączenie z AI, aby nie być przywiązanym do modelu wpisanego na sztywno.
+
+#### Szczegółowe wymagania
+1. **Rejestracja i logowanie (tryb „Wiele rodzin na zaproszenie serwera”):**
+   - Pola rejestracji: `email`, `name` (imię), `password` (min. 10 znaków, maks. 128 znaków) oraz opcjonalny/warunkowy kod dostępu.
+   - Gdy na serwerze skonfigurowana jest zmienna `REGISTRATION_ACCESS_CODE`:
+     - Rejestracja wymaga podania **albo** kodu dostępu serwera (`accessCode` – dla założycieli nowych Rodzin), **albo** poprawnego `inviteCode` istniejącej Rodziny (dla zapraszanych domowników, którzy dzięki temu od razu dołączają do Rodziny jako `MEMBER` bez znajomości kodu serwera).
+     - Utworzenie nowej Rodziny w kroku onboardingowym wymaga podania `accessCode` (aby `MEMBER` po ewentualnym opuszczeniu Rodziny nie mógł bez zaproszenia serwera tworzyć kolejnych Rodzin).
+   - Gdy `REGISTRATION_ACCESS_CODE` nie jest ustawione (np. w lokalnym środowisku deweloperskim), rejestracja i tworzenie Rodziny działają bez kodu dostępu serwera.
+   - Pola logowania: `email`, `password`. Generyczny komunikat błędu przy niepoprawnych danych („Nieprawidłowy adres e-mail lub hasło.”) – brak możliwości sprawdzenia, czy konto istnieje.
+   - Wylogowanie czyści sesyjne ciasteczko `httpOnly`.
+2. **Zarządzanie Rodziną (zakładka `Rodzina`):**
+   - Tworzenie Rodziny generuje kryptograficznie losowy `inviteCode` (z `crypto.randomBytes`, czytelny format np. 12 znaków hex/alphanum wielkimi literami) i przypisuje twórcy rolę `OWNER`.
+   - Dołączenie do Rodziny po `inviteCode` przypisuje użytkownikowi rolę `MEMBER`.
+   - `OWNER` widzi listę członków (imię, rola, data dołączenia), przycisk rotacji kodu zaproszenia oraz opcję usunięcia innego członka.
+3. **Sekcja „Ustawienia AI” w zakładce `Rodzina`:**
+   - Widoczny aktualnie używany model (z `Family.aiModel` lub informacja o użyciu domyślnego modelu serwera `OPENAI_DEFAULT_MODEL`).
+   - Przycisk **„Pobierz dostępne modele z OpenAI”** wywołuje `openai.models.list()` na backendzie, odfiltrowuje modele nietekstowe/specjalistyczne (`embedding`, `whisper`, `tts`, `dall-e`, `moderation`, `audio`, `realtime`, `transcribe`, `sora`, `babbage`, `davinci`) i sortuje wyniki malejąco po polu `created` (najnowsze na górze).
+   - Lista wyboru pobranych modeli + pole tekstowe **„Własne ID modelu”** (gdy niepuste, nadpisuje wybór z listy przy zapisie).
+   - Przycisk **„Testuj połączenie z AI”**, wykonujący krótkie testowe zapytanie do Responses API na aktualnie zapisanym/wskazanym modelu i zwracający czytelny status (sukces z nazwą modelu lub bezpieczny komunikat błędu po polsku).
+
+---
+
+### Moduł B: Baza Potraw (Książka kucharska)
+
+#### User Stories
+- **US-B1:** Jako członek Rodziny chcę dodawać, edytować, przeglądać i usuwać potrawy wraz ze składnikami i przepisem, aby budować wspólną książkę kucharską.
+- **US-B2:** Jako członek Rodziny chcę wyszukiwać potrawy po nazwie oraz filtrować po kategorii i tagach, aby szybko znaleźć odpowiedni posiłek.
+- **US-B3:** Jako członek Rodziny chcę kliknąć „Uzupełnij składniki i przepis” na nowej lub niepełnej potrawie, aby AI zaproponowało strukturę składników i opis przygotowania do akceptacji przed zapisem.
+
+#### Szczegółowe wymagania
+1. **Pola potrawy (`Dish`):**
+   - `name` – nazwa potrawy (wymagana, 2–120 znaków).
+   - `category` – jedna z kategorii:
+     - `Śniadanie` (`BREAKFAST`)
+     - `Zupa` (`SOUP`)
+     - `Drugie danie` (`MAIN_COURSE`)
+     - `Obiad jednodaniowy` (`ONE_POT`)
+     - `Kolacja` (`DINNER`)
+     - `Przekąska/Deser` (`SNACK_DESSERT`)
+   - `defaultServings` – domyślna liczba porcji (domyślnie 4, zakres 1–30).
+   - `prepTimeMinutes` – szacowany czas przygotowania w minutach (opcjonalny lub domyślnie np. 30, zakres 1–600).
+   - `instructions` – opcjonalny przepis w czystym tekście / Markdown (bez renderowania surowego HTML).
+   - `sourceUrl` – opcjonalny link zewnętrzny (walidowany wyłącznie pod kątem `http://` lub `https://`).
+   - `tags` – lista tagów tekstowych (np. `szybkie`, `bez mięsa`, `dla dzieci`, `na 2 dni`).
+2. **Ustrukturyzowane składniki (`Ingredient`):**
+   - `name` – nazwa składnika (np. „pierś z kurczaka”, „marchewka”).
+   - `amount` – ilość jako liczba zmiennoprzecinkowa (`float > 0`).
+   - `unit` – jednostka ze słownika: `g`, `kg`, `ml`, `l`, `szt`, `łyżka`, `łyżeczka`, `szklanka`, `opakowanie`.
+   - `shoppingCategory` – dział sklepowy ze słownika: `Warzywa i owoce`, `Mięso i ryby`, `Nabiał`, `Pieczywo`, `Produkty sypkie`, `Przyprawy`, `Inne`.
+3. **AI – „Uzupełnij składniki i przepis”:**
+   - Dostępne zarówno podczas tworzenia nowej potrawy (gdy wpisano co najmniej nazwę i kategorię), jak i na ekranie edycji/szczegółów potrawy bez składników lub bez przepisu.
+   - Wykorzystuje wybrany model Rodziny (`Family.aiModel` / `OPENAI_DEFAULT_MODEL`) i Responses API z wymuszonym schematem `zod` (Structured Output).
+   - Wynik otwiera się w oknie podglądu (Modal/Drawer) – użytkownik może przejrzeć i zmodyfikować wygenerowane składniki, czas, porcje oraz treść przepisu przed kliknięciem **„Zastosuj do potrawy”** / **„Zapisz”**.
+
+---
+
+### Moduł C: Generator pomysłów AI („Nie wiem co ugotować”)
+
+#### User Stories
+- **US-C1:** Jako członek Rodziny chcę podać dostępne składniki w lodówce, preferencje dietetyczne i maks. czas gotowania, aby dostać 5 trafnych pomysłów na posiłek.
+- **US-C2:** Jako członek Rodziny chcę w trybie **„Zaproponuj coś, co mi posmakuje”** (bez podawania składników z lodówki) określić poziom skomplikowania, czas, sposób przyrządzania i typ potrawy — oraz opcjonalnie włączyć dopasowanie do smaków naszej bazy potraw — aby odkryć 5 nowych dań trafiających w nasz gust.
+- **US-C3:** Jako członek Rodziny chcę opcjonalnie włączyć wyszukiwanie przepisów w internecie, aby otrzymać bezpośrednie linki do sprawdzonych stron (obok pewnych linków wyszukiwania), a jeśli propozycje nie trafią w nastrój, kliknąć **„Wyszukaj inne”** po kolejne 5 pomysłów.
+- **US-C4:** Jako członek Rodziny chcę jednym kliknięciem zapisać wybraną propozycję do bazy potraw lub od razu wpisać ją do kalendarza.
+
+#### Szczegółowe wymagania
+1. **Dwa przełączane tryby formularza i filtry:**
+   - **Tryb 1 (`INGREDIENTS`) – „Mam składniki / na co mam ochotę”:**
+     - Kuchnia (opcjonalnie, np. Polska, Włoska, Azjatycka, Śródziemnomorska, Meksykańska, Dowolna lub własna).
+     - Dieta / ograniczenia: `Standardowa`, `Wegetariańska`, `Wegańska`, `Bez glutenu`, `Bez laktozy`, `Keto`, `Niskokaloryczna`, `Przyjazna dzieciom` (możliwość wyboru jednej lub kilku).
+     - Typ posiłku (mapowany na kategorie potraw: Śniadanie, Zupa, Drugie danie, Obiad jednodaniowy, Kolacja, Przekąska/Deser lub Dowolny).
+     - Maksymalny czas przygotowania (np. 15, 30, 45, 60, 90+ minut).
+     - Pole tekstowe: **„Składniki w lodówce / na co mam ochotę”**.
+   - **Tryb 2 (`TASTE_DISCOVERY`) – „Zaproponuj coś, co mi posmakuje”** (bez wymagania składników w lodówce):
+     - **Poziom skomplikowania (`difficulty`):** `Dowolny` (`ANY`), `Proste` (`EASY`), `Średnie` (`MEDIUM`), `Ambitne` (`ADVANCED`).
+     - **Maksymalny czas przygotowania (`maxPrepTimeMinutes`):** 15, 30, 45, 60, 90+ minut lub dowolny.
+     - **Sposób przyrządzania (`cookingMethod`):** `Dowolny` (`ANY`), `Jednogarnkowe` (`ONE_POT`), `Z piekarnika` (`OVEN`), `Z patelni` (`PAN`), `Gotowane / na parze` (`BOILED_STEAM`), `Bez gotowania / na zimno` (`NO_COOK`), `Airfryer` (`AIRFRYER`), `Grill` (`GRILL`).
+     - **Typ potrawy (`mealType`):** kategorie potraw lub `Dowolny` (+ opcjonalnie kuchnia i dieta/ograniczenia).
+     - **Przełącznik „Bazuj na moich smakach” (`useFamilyTasteProfile`):** gdy włączony, backend pobiera kompaktowy profil potraw zapisanych w bazie Rodziny (nazwy, kategorie, tagi – wyłącznie dla `session.familyId`), na jego podstawie wnioskuje preferencje smakowe i proponuje **nowe** dania (niebędące duplikatami z bazy), które powinny posmakować Rodzinie. Gdy baza potraw Rodziny jest pusta, przełącznik jest nieaktywny z czytelną podpowiedzią w UI.
+   - **Wspólny przełącznik (domyślnie WYŁĄCZONY):** **„Szukaj konkretnych przepisów w internecie (Web Search)”**.
+2. **Wynik z OpenAI Responses API (Structured Output):**
+   - Dokładnie 5 propozycji, każda zawiera: nazwę, krótki opis, kategorię, domyślną liczbę porcji, czas przygotowania, listę ustrukturyzowanych składników (z jednostką i kategorią zakupową), skrócony przepis, tagi oraz opcjonalne krótkie uzasadnienie dopasowania do smaków Rodziny (`matchReason`, gdy włączono „Bazuj na moich smakach”).
+   - Przycisk **„Wyszukaj inne”** pod wynikami: ponawia zapytanie z tymi samymi parametrami oraz listą wykluczonych tytułów z bieżącej sesji (`excludeTitles`), aby AI zaproponowało 5 kolejnych, niepowtarzających się potraw.
+3. **Tryb hybrydowy linków:**
+   - **Zawsze** generowane deterministycznie w kodzie (z użyciem `encodeURIComponent(dishName)`) trzy przyciski wyszukiwania:
+     - *Szukaj w Google* (`https://www.google.com/search?q=...`)
+     - *Kwestia Smaku* (`https://www.google.com/search?q=site:kwestiasmaku.com+...`)
+     - *AniaGotuje* (`https://www.google.com/search?q=site:aniagotuje.pl+...`)
+   - **Dodatkowo przy włączonym Web Search:** backend przekazuje w Responses API narzędzie `web_search`. Jeśli API zwróci zweryfikowane cytowania/URL-e (po walidacji protokołu `http://`/`https://`), są one prezentowane jako bezpośrednie linki do przepisów. Jeśli aktualnie wybrany model nie obsługuje `web_search`, backend bezpiecznie ponawia zapytanie bez narzędzia `web_search` i zwraca informację w UI (np. baner: „Wybrany model nie obsługuje wyszukiwania w sieci – wygenerowano propozycje wraz z linkami wyszukiwania.”).
+4. **Akcje jednym kliknięciem na karcie propozycji:**
+   - **„Zapisz do bazy potraw”** – tworzy nowy rekord `Dish` + `Ingredient[]` w bazie Rodziny (z komunikatem potwierdzającym i odnośnikiem do edycji).
+   - **„Dodaj do kalendarza”** – otwiera lekki wybór daty, slotu i liczby porcji; zapisuje potrawę do bazy (jeśli jeszcze nie istnieje) oraz tworzy wpis `MealPlanEntry`.
+
+---
+
+### Moduł D: Planer Posiłków (Kalendarz) i D2: Automatyczny Planer Tygodniowy AI
+
+#### User Stories
+- **US-D1:** Jako członek Rodziny chcę widzieć plan posiłków na cały tydzień (lub dzień po dniu na telefonie), dodawać potrawy w elastyczne sloty, zmieniać liczbę porcji i kopiować posiłek na kolejny dzień (gotowanie na 2 dni).
+- **US-D2:** Jako członek Rodziny chcę wygenerować automatyczny plan tygodniowy przez AI na podstawie domowej bazy potraw i własnych reguł, przejrzeć go w trybie szkicu (Draft), ewentualnie ręcznie skorygować wybrane sloty i zatwierdzić jednym kliknięciem.
+
+#### Szczegółowe wymagania – D. Kalendarz ręczny
+1. **Widok kalendarza:**
+   - **Desktop (`>= 768px`):** siatka 7 dni (Poniedziałek–Niedziela) z nawigacją po tygodniach („Poprzedni tydzień”, „Bieżący tydzień”, „Następny tydzień”).
+   - **Mobile (`< 768px`):** poziomy pasek wyboru dnia tygodnia (7 kafelków Pon–Nd z datą i wskaźnikiem zaplanowanych posiłków) + pionowa lista slotów dla wybranego dnia.
+2. **Elastyczne sloty posiłków:**
+   - Dostępne typy slotów (`MealSlot`): `Śniadanie` (`BREAKFAST`), `Zupa` (`SOUP`), `Obiad / Drugie danie` (`MAIN`), `Kolacja` (`DINNER`), `Przekąska` (`SNACK`).
+   - Dzień może mieć dowolną kombinację slotów (np. tylko `Obiad`, albo `Zupa` + `Obiad`, albo wszystkie 5 slotów) – brak wymuszania pustych pól dla nieużywanych pór dnia.
+3. **Wpis w planie (`MealPlanEntry`):**
+   - Powiązanie z potrawą z bazy (`dishId`) lub szybki wpis własny/notatka (docelowo spójny z bazą potraw).
+   - `servings` – liczba porcji na ten dzień (domyślnie z `Dish.defaultServings`, z możliwością szybkiej zmiany +/- lub mnożnikiem).
+   - `isLeftover` (flaga „Resztki / Dzień 2 z garnka”): przy użyciu akcji **„Kopiuj na następny dzień (na 2 dni)”** nowy wpis może zostać oznaczony jako `isLeftover = true` (domyślnie zaznaczone w modalu kopiowania). Lista zakupów pomija składniki wpisów z `isLeftover = true`, ponieważ składniki zostały już kupione na dzień 1. Użytkownik widzi na kafelku wyraźną etykietę „Dzień 2 (z wczoraj)” i może ją przełączyć.
+
+#### Szczegółowe wymagania – D2. Automatyczny Planer Tygodniowy AI
+1. **Konfigurator („Zaplanuj automatycznie z AI”):**
+   - Zakres dat: data początkowa + liczba dni (domyślnie 7 dni, zakres 1–14 dni).
+   - Wybór slotów do zaplanowania (checkboxy: `Śniadanie`, `Zupa`, `Obiad / Drugie danie`, `Kolacja`, `Przekąska` – domyślnie zaznaczone np. `Zupa` i `Obiad / Drugie danie` lub wybrane przez użytkownika).
+   - Źródło potraw:
+     - `Tylko baza` (`DB_ONLY`) – AI wybiera wyłącznie istniejące `dishId` z bazy Rodziny.
+     - `Miks (~70% baza + 30% nowości AI)` (`MIXED`, domyślne).
+     - `Tylko nowości AI` (`AI_ONLY`).
+   - Filtry kuchni i diety (jak w generatorze).
+   - Reguły planowania (przełączniki):
+     - *Gotowanie zup i dań jednogarnkowych na 2 dni* (AI planuje tę samą zupę/danie jednogarnkowe na 2 kolejne dni z ustawieniem `isLeftover: true` drugiego dnia).
+     - *Piątek bezmięsny / rybny*.
+     - *Unikaj dań z ostatnich 14 dni* (backend przekazuje datę ostatniego użycia potraw).
+   - Pole tekstowe: **„Dodatkowe uwagi”** (np. „w środę mamy gości – zrób 6 porcji”, „w sobotę coś szybkiego”).
+2. **Przepływ backendowy:**
+   - Backend pobiera kompaktową listę potraw Rodziny (`id`, `name`, `category`, `tags`, `defaultServings`, `prepTimeMinutes`, `lastUsedDate`) oraz istniejące wpisy z ostatnich 14 dni.
+   - Wysyła ustrukturyzowane zapytanie do Responses API (Structured Output z `zod`).
+   - Dla pozycji wskazanych jako `FROM_DB` backend weryfikuje w bazie, czy `dishId` faktycznie należy do `session.familyId` (ochrona przed halucynacją ID lub IDOR).
+3. **Okno podglądu (Draft):**
+   - Wyświetla proponowany plan dzień po dniu.
+   - Każdy slot ma wyraźną odznakę: **`Z bazy`** lub **`Nowość AI`**.
+   - Użytkownik przed zatwierdzeniem może:
+     - podmienić potrawę w dowolnym slocie na inną z domowej bazy,
+     - usunąć propozycję z wybranego slotu,
+     - zmienić liczbę porcji lub oznaczenie „Dzień 2 (z wczoraj)”,
+     - zaznaczyć/odznaczyć opcję **„Zapisz nowe propozycje AI w domowej bazie potraw”** (domyślnie włączona, aby kalendarz opierał się na zapisanych potrawach).
+   - Przycisk **„Zatwierdź i wpisz do kalendarza”** zapisuje (opcjonalnie) nowe potrawy i tworzy wpisy w kalendarzu w jednej transakcji bazodanowej (z opcją nadpisania lub zachowania już istniejących slotów).
+
+---
+
+### Moduł E: Inteligentna Lista Zakupów
+
+#### User Stories
+- **US-E1:** Jako członek Rodziny chcę wygenerować listę zakupów na najbliższe 3 lub 7 dni (albo własny zakres dat), aby szybko zrobić zakupy na zaplanowane obiady.
+- **US-E2:** Jako członek Rodziny chcę, aby te same składniki z różnych dań zostały zsumowane i przeliczone (np. 600 g + 500 g = 1,1 kg), z pominięciem drugiego dnia gotowania na 2 dni.
+- **US-E3:** Jako osoba robiąca zakupy w markecie chcę włączyć „Tryb Sklepu” z dużymi checkboxami pogrupowanymi po działach i móc dopisać produkty spoza planu (np. ręcznik papierowy), widząc odhaczenia zsynchronizowane z innymi domownikami.
+
+#### Szczegółowe wymagania
+1. **Generowanie listy:**
+   - Szybkie presety: **„Najbliższe 3 dni”**, **„Najbliższe 7 dni”** oraz **„Własny zakres dat”** (`dateFrom` – `dateTo`).
+   - Możliwość utworzenia nazwanej listy (np. „Zakupy 1–7 grudnia”) i przechowywania aktywnych/archiwalnych list w bazie Rodziny.
+2. **Algorytm agregacji składników:**
+   - Pobiera wszystkie `MealPlanEntry` dla `familyId` w zadanym zakresie dat, z pominięciem wpisów oznaczonych `isLeftover = true`.
+   - Dla każdego składnika wylicza skalowaną ilość: `amount * (entry.servings / dish.defaultServings)`.
+   - Normalizuje nazwę składnika (trim, lowercase przy grupowaniu, z zachowaniem czytelnej nazwy wyświetlanej) oraz normalizuje jednostki bazowe:
+     - masa: `kg` przeliczane tymczasowo na `g` (`* 1000`) do sumowania, a po zsumowaniu jeśli wynik `>= 1000 g` – konwersja z powrotem na `kg` (zaokrąglenie do 2 miejsc po przecinku),
+     - objętość: `l` przeliczane tymczasowo na `ml` (`* 1000`) do sumowania, a po zsumowaniu jeśli wynik `>= 1000 ml` – konwersja z powrotem na `l`,
+     - pozostałe jednostki (`szt`, `łyżka`, `łyżeczka`, `szklanka`, `opakowanie`) sumowane w ramach identycznej jednostki (jeśli ten sam produkt ma niekompatybilne jednostki, np. `szt` i `g`, powstają dwie osobne pozycje zamiast błędnego sumowania).
+3. **Organizacja i „Tryb Sklepu”:**
+   - Grupowanie pozycji według działów sklepowych (`Warzywa i owoce`, `Mięso i ryby`, `Nabiał`, `Pieczywo`, `Produkty sypkie`, `Przyprawy`, `Inne`).
+   - Ręczne dopisywanie pozycji spoza planu (nazwa, opcjonalna ilość/jednostka, dział sklepowy).
+   - Przełącznik **„Tryb Sklepu”**: powiększone wiersze dotykowe (`min-h-[52px]`), duże checkboxy, automatyczne przesuwanie lub wyszarzanie odhaczonych pozycji, wyczyszczenie odhaczonych na żądanie oraz odświeżanie stanu z bazy (synchronizacja w czasie rzeczywistym/polling co kilka sekund + po powrocie focusu okna dla całej Rodziny).
+
+---
+
+## 4. Architektura informacji, ekrany i UX (RWD + PWA)
+
+### Nawigacja główna
+Aplikacja używa wspólnego layoutu z adaptacyjną nawigacją po zalogowaniu i dołączeniu do Rodziny:
+
+| Pozycja nawigacji | Ikona (`lucide-react`) | Ścieżka | Rola na Mobile | Rola na Desktop |
+| --- | --- | --- | --- | --- |
+| **Plan** | `CalendarDays` | `/plan` | Dolny pasek (1/5) | Sidebar po lewej (1/5) |
+| **Potrawy** | `BookOpen` | `/dishes` | Dolny pasek (2/5) | Sidebar po lewej (2/5) |
+| **Pomysły AI** | `Sparkles` | `/ideas` | Dolny pasek (3/5) | Sidebar po lewej (3/5) |
+| **Zakupy** | `ShoppingCart` | `/shopping` | Dolny pasek (4/5) | Sidebar po lewej (4/5) |
+| **Rodzina** | `Users` | `/family` | Dolny pasek (5/5) | Sidebar po lewej (5/5) |
+
+### Wykaz ekranów
+1. **`/login` oraz `/register`:** Czysty, wyśrodkowany formularz z walidacją po stronie klienta i serwera, komunikatami w języku polskim i przełącznikiem między logowaniem a rejestracją. Na ekranie `/register` (gdy tryb zaproszeń serwera jest aktywny) wyświetlane jest pole **„Kod dostępu serwera lub kod zaproszenia Rodziny”**.
+2. **`/onboarding`:** Ekran dla zalogowanych użytkowników bez `familyId` – dwie wyraźne karty: „Utwórz nową Rodzinę” (z polem „Kod dostępu serwera”, gdy jest wymagany) oraz „Dołącz do Rodziny z kodem”.
+3. **`/plan` (Planer Posiłków):**
+   - Desktop: siatka 7-dniowa, przycisk „Zaplanuj automatycznie z AI”, nawigacja tygodniowa, karty posiłków z akcjami szybkiej zmiany porcji, kopiowania na kolejny dzień i usuwania.
+   - Mobile: selektor dni tygodnia u góry, widok pionowy wybranego dnia, pływający lub górny przycisk „Auto-Planer AI” oraz „+ Dodaj posiłek”.
+   - Modal dodawania/podmiany posiłku (wybór z bazy z wyszukiwarką) oraz okno konfiguratora + Draftu Auto-Planera AI.
+4. **`/dishes` i `/dishes/[id]` (Baza Potraw):**
+   - Lista kart/wierszy z paskiem wyszukiwania, filtrem kategorii i tagów, przyciskiem „+ Nowa potrawa”.
+   - Formularz tworzenia/edycji potrawy z dynamiczną listą składników, sekcją tagów, przyciskiem „Uzupełnij składniki i przepis przez AI” oraz oknem podglądu propozycji AI.
+5. **`/ideas` (Generator Pomysłów AI):**
+   - Przełącznik trybu („Mam składniki / ochotę” vs „Zaproponuj coś, co mi posmakuje”), panel filtrów (w tym poziom skomplikowania, czas, sposób przyrządzania, typ potrawy, opcja „Bazuj na moich smakach” oraz przełącznik Web Search) + lista 5 kart propozycji (z uzasadnieniem dopasowania, linkami hybrydowymi, przyciskami „Zapisz do bazy” / „Dodaj do kalendarza”) oraz przycisk **„Wyszukaj inne”**.
+6. **`/shopping` i `/shopping/[id]` (Inteligentna Lista Zakupów):**
+   - Panel generowania nowej listy (3 dni / 7 dni / własny zakres), przełącznik listy aktywnej, formularz szybkiego dodania produktu ręcznie, przycisk „Tryb Sklepu” oraz pogrupowane sekcje działów z dużymi checkboxami.
+7. **`/family` (Rodzina i Ustawienia AI):**
+   - Sekcja informacyjna Rodziny (nazwa, kod zaproszenia z kopiowaniem i rotacją dla `OWNER`, lista członków).
+   - Sekcja **„Ustawienia AI”** (pobranie listy modeli z OpenAI, wybór z listy lub własne ID modelu, test połączenia z AI).
+   - Przycisk wylogowania i informacje o koncie zalogowanego użytkownika.
+
+### Wymagania PWA
+- Kompletny `manifest.webmanifest` / `manifest.json` (nazwa: „Planer Posiłków”, `short_name`: „Planer”, `lang: "pl"`, `display: "standalone"`, `start_url: "/plan"`).
+- Zestaw ikon PWA (`192x192`, `512x512`, `apple-touch-icon`).
+- Odpowiednie meta tagi (`theme-color`, `apple-mobile-web-app-capable`, `viewport` z poszanowaniem `safe-area-inset-bottom` dla dolnego paska na iOS/Android).
+
+---
+
+## 5. Planowane rozszerzenia (poza zakresem v1)
+
+- **Indywidualny klucz `OPENAI_API_KEY` per Rodzina:** W wersji v1 wszystkie Rodziny korzystają ze wspólnego serwerowego klucza `OPENAI_API_KEY` z `.env`, natomiast warstwa AI w kodzie będzie przygotowana (przez fabrykę klienta parametryzowaną `familyId`), aby w przyszłej iteracji umożliwić bezpieczne przechowywanie zaszyfrowanego klucza OpenAI indywidualnie dla każdej Rodziny.

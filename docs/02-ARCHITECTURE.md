@@ -1,0 +1,421 @@
+# 02-ARCHITECTURE: Architektura Systemu Planer Posiłków
+
+## 1. Stos technologiczny
+
+- **Framework aplikacyjny:** Next.js (App Router, TypeScript w trybie `strict`, `output: 'standalone'` w `next.config.ts`).
+- **Warstwa UI:** Tailwind CSS + komponenty w stylu shadcn/ui (Radix primitives + `class-variance-authority` + `clsx` + `tailwind-merge`) + ikony `lucide-react`.
+- **Baza danych i ORM:** PostgreSQL 16 + Prisma ORM (`@prisma/client`, `prisma`).
+- **Walidacja:** `zod` (współdzielone schematy walidacji wejścia API, formularzy oraz OpenAI Structured Outputs).
+- **Autoryzacja i kryptografia:** `bcryptjs` (koszt >= 12 rund), `jose` (podpisane JWT HS256 w ciasteczku `httpOnly`), natywny moduł Node `crypto` (`randomBytes` dla kodów zaproszeń).
+- **Warstwa AI:** Oficjalne SDK `openai` korzystające wyłącznie z **OpenAI Responses API** (`openai.responses.create`) oraz listowania modeli (`openai.models.list()`).
+- **Wdrożenie:** Wielostopniowy `Dockerfile` (Node 22 Alpine, użytkownik non-root) + `docker-compose.yml` z dwiema usługami (`app`, `db`).
+
+---
+
+## 2. Docelowa struktura katalogów
+
+```text
+mealPlaner/
+├── docs/
+│   ├── 01-PRD.md
+│   ├── 02-ARCHITECTURE.md
+│   ├── 03-SECURITY.md
+│   ├── 04-TASKS.md
+│   └── 05-CONTEXT.md
+├── prisma/
+│   ├── schema.prisma
+│   └── migrations/
+│       ├── migration_lock.toml
+│       ├── 20261130000000_init/
+│       │   └── migration.sql
+│       └── 20261130000001_meal_plan_custom_title/
+│           └── migration.sql
+├── public/
+│   ├── manifest.json
+│   └── icons/
+│       ├── icon.svg
+│       ├── icon-192x192.png
+│       ├── icon-512x512.png
+│       └── apple-touch-icon.png
+├── src/
+│   ├── middleware.ts                  # Nagłówki bezpieczeństwa, ochrona tras, CSRF/Origin check
+│   ├── app/
+│   │   ├── icon.svg
+│   │   ├── layout.tsx                 # Root layout (lang="pl", PWA meta)
+│   │   ├── page.tsx                   # Przekierowanie do /plan lub /login
+│   │   ├── (auth)/
+│   │   │   ├── login/page.tsx
+│   │   │   ├── register/page.tsx
+│   │   │   └── onboarding/page.tsx
+│   │   ├── (dashboard)/
+│   │   │   ├── layout.tsx             # Nawigacja desktop (sidebar) + mobile (bottom bar)
+│   │   │   ├── plan/page.tsx
+│   │   │   ├── dishes/
+│   │   │   │   ├── page.tsx
+│   │   │   │   ├── new/page.tsx
+│   │   │   │   └── [id]/page.tsx
+│   │   │   ├── ideas/page.tsx
+│   │   │   ├── shopping/page.tsx
+│   │   │   └── family/page.tsx
+│   │   └── api/
+│   │       ├── health/route.ts
+│   │       ├── auth/
+│   │       │   ├── register/route.ts
+│   │       │   ├── login/route.ts
+│   │       │   ├── logout/route.ts
+│   │       │   └── me/route.ts
+│   │       ├── family/
+│   │       │   ├── route.ts           # GET dane rodziny, PATCH nazwa / ustawienia AI
+│   │       │   ├── create/route.ts    # POST utworzenie nowej rodziny
+│   │       │   ├── join/route.ts      # POST dołączenie po kodzie zaproszenia
+│   │       │   ├── invite/rotate/route.ts
+│   │       │   └── members/[userId]/route.ts
+│   │       ├── ai/
+│   │       │   ├── models/route.ts    # GET pobranie i filtrowanie modeli OpenAI
+│   │       │   ├── test/route.ts      # POST test połączenia z wybranym modelem
+│   │       │   ├── dishes/enrich/route.ts
+│   │       │   ├── ideas/route.ts
+│   │       │   └── meal-plan/route.ts
+│   │       ├── dishes/
+│   │       │   ├── route.ts           # GET lista z filtrami, POST nowa potrawa
+│   │       │   └── [id]/route.ts      # GET, PATCH, DELETE potrawa
+│   │       ├── meal-plans/
+│   │       │   ├── route.ts           # GET zakres dat, POST wpis
+│   │       │   ├── [id]/route.ts      # PATCH, DELETE wpis
+│   │       │   ├── copy/route.ts      # POST kopiowanie posiłku na kolejny dzień
+│   │       │   └── commit-draft/route.ts # POST transakcyjne zatwierdzenie planu AI
+│   │       └── shopping-lists/
+│   │           ├── route.ts           # GET listy, POST generuj z zakresu dat
+│   │           ├── [id]/route.ts      # GET szczegóły, DELETE lista
+│   │           ├── [id]/clear-checked/route.ts # POST usunięcie odhaczonych pozycji
+│   │           └── [id]/items/
+│   │               ├── route.ts       # POST dodaj produkt ręcznie
+│   │               └── [itemId]/route.ts # PATCH zaznacz/odznacz, DELETE pozycja
+│   ├── components/
+│   │   ├── ui/                        # Komponenty bazowe (Button, Input, Dialog, Card, Badge, Toast...)
+│   │   ├── layout/                    # BottomNav, SidebarNav, PageHeader
+│   │   ├── dishes/
+│   │   ├── ideas/
+│   │   ├── plan/
+│   │   ├── shopping/
+│   │   └── family/
+│   └── lib/
+│       ├── prisma.ts                  # Singleton PrismaClient
+│       ├── env.ts                     # Walidacja zmiennych środowiskowych przez zod
+│       ├── auth.ts                    # Haszowanie bcryptjs, JWT jose, requireSession/requireFamilySession
+│       ├── session-token.ts           # Edge-safe podpisywanie i weryfikacja JWT (jose/jwt/*)
+│       ├── rate-limit.ts              # In-memory sliding window rate-limiter + ekstrakcja IP za Cloudflare
+│       ├── security.ts                # Walidacja URL (http/https), sanityzacja błędów, sprawdzenie Origin
+│       ├── url.ts                     # Czysty helper isSafeHttpUrl(url) dla serwera i klienta
+│       ├── ai/
+│       │   ├── client.ts              # Fabryka getOpenAiClient(familyId) + resolveAiModel(familyId)
+│       │   ├── models.ts              # Filtrowanie i sortowanie modeli OpenAI
+│       │   ├── links.ts               # Deterministyczne linki wyszukiwania (Google, Kwestia Smaku, AniaGotuje)
+│       │   └── schemas.ts             # Schematy zod dla Structured Outputs
+│       ├── shopping-aggregator.ts     # Agregacja składników, skalowanie, konwersja g->kg i ml->l
+│       ├── shopping-aggregator.test.ts # Testy jednostkowe silnika agregacji (node --test)
+│       ├── date-utils.ts              # Czyste helpery dat UTC (YYYY-MM-DD) i polskie nazwy dni
+│       ├── utils.ts                   # Helper cn() (clsx + tailwind-merge)
+│       └── labels.ts                  # Polskie etykiety enumów i stałe UI
+├── Dockerfile
+├── docker-entrypoint.sh
+├── docker-compose.yml
+├── .env.example
+├── README.md
+├── next.config.ts
+├── tsconfig.json
+└── package.json
+```
+
+---
+
+## 3. Projekt schematu bazy danych (`prisma/schema.prisma`)
+
+Wszystkie zapytania na zasobach rodzinnych (`Dish`, `MealPlanEntry`, `ShoppingList`, `ShoppingListItem`) muszą być filtrowane po `familyId` pobranym z zweryfikowanej sesji serwera.
+
+```prisma
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum FamilyRole {
+  OWNER
+  MEMBER
+}
+
+enum DishCategory {
+  BREAKFAST
+  SOUP
+  MAIN_COURSE
+  ONE_POT
+  DINNER
+  SNACK_DESSERT
+}
+
+enum IngredientUnit {
+  G
+  KG
+  ML
+  L
+  SZT
+  LYZKA
+  LYZECZKA
+  SZKLANKA
+  OPAKOWANIE
+}
+
+enum ShoppingCategory {
+  PRODUCE
+  MEAT_FISH
+  DAIRY
+  BAKERY
+  DRY_GOODS
+  SPICES
+  OTHER
+}
+
+enum MealSlot {
+  BREAKFAST
+  SOUP
+  MAIN
+  DINNER
+  SNACK
+}
+
+model Family {
+  id            String         @id @default(cuid())
+  name          String
+  inviteCode    String         @unique
+  aiModel       String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  members       User[]
+  dishes        Dish[]
+  mealPlan      MealPlanEntry[]
+  shoppingLists ShoppingList[]
+}
+
+model User {
+  id           String      @id @default(cuid())
+  email        String      @unique
+  passwordHash String
+  name         String
+  role         FamilyRole?
+  familyId     String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  family       Family?     @relation(fields: [familyId], references: [id], onDelete: SetNull)
+
+  @@index([familyId])
+}
+
+model Dish {
+  id              String          @id @default(cuid())
+  familyId        String
+  name            String
+  category        DishCategory
+  defaultServings Int             @default(4)
+  prepTimeMinutes Int?
+  instructions    String?         @db.Text
+  sourceUrl       String?
+  tags            String[]        @default([])
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  family          Family          @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  ingredients     Ingredient[]
+  mealPlanEntries MealPlanEntry[]
+
+  @@index([familyId])
+  @@index([familyId, category])
+}
+
+model Ingredient {
+  id               String           @id @default(cuid())
+  dishId           String
+  name             String
+  amount           Float
+  unit             IngredientUnit
+  shoppingCategory ShoppingCategory
+
+  dish             Dish             @relation(fields: [dishId], references: [id], onDelete: Cascade)
+
+  @@index([dishId])
+}
+
+model MealPlanEntry {
+  id          String   @id @default(cuid())
+  familyId    String
+  dishId      String?
+  customTitle String?
+  date        DateTime @db.Date
+  slot        MealSlot
+  servings    Int      @default(4)
+  isLeftover  Boolean  @default(false)
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  family      Family   @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  dish        Dish?    @relation(fields: [dishId], references: [id], onDelete: Cascade)
+
+  @@index([familyId, date])
+  @@index([dishId])
+}
+
+model ShoppingList {
+  id        String             @id @default(cuid())
+  familyId  String
+  title     String
+  dateFrom  DateTime?          @db.Date
+  dateTo    DateTime?          @db.Date
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  family    Family             @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  items     ShoppingListItem[]
+
+  @@index([familyId, createdAt])
+}
+
+model ShoppingListItem {
+  id               String           @id @default(cuid())
+  shoppingListId   String
+  name             String
+  amount           Float?
+  unit             IngredientUnit?
+  shoppingCategory ShoppingCategory @default(OTHER)
+  checked          Boolean          @default(false)
+  isManual         Boolean          @default(false)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  shoppingList     ShoppingList     @relation(fields: [shoppingListId], references: [id], onDelete: Cascade)
+
+  @@index([shoppingListId])
+}
+```
+
+---
+
+## 4. Kontrakt API (Route Handlers)
+
+Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` i `/api/auth/logout` wymagają ważnej sesji JWT. Wszystkie zasoby domenowe wymagają dodatkowo `session.familyId !== null`.
+
+| Endpoint | Metody | Autoryzacja / Rola | Rate-Limit | Przeznaczenie |
+| --- | --- | --- | --- | --- |
+| `/api/health` | `GET` | Publiczny | Brak / lekki | Healthcheck kontenera (sprawdzenie połączenia z DB `SELECT 1`) |
+| `/api/auth/register` | `POST` | Publiczny | Tak (IP) | Rejestracja konta (`email`, `name`, `password`, opcjonalnie `accessCode` lub `inviteCode` gdy ustawiono `REGISTRATION_ACCESS_CODE`) i wystawienie sesji |
+| `/api/auth/login` | `POST` | Publiczny | Tak (IP) | Logowanie i wystawienie ciasteczka `httpOnly` |
+| `/api/auth/logout` | `POST` | Sesja / Publiczny | Brak | Usunięcie ciasteczka sesyjnego |
+| `/api/auth/me` | `GET` | Sesja | Brak | Dane zalogowanego użytkownika oraz aktualnej Rodziny |
+| `/api/family/create` | `POST` | Sesja (`familyId == null`) | Tak (IP + User) | Utworzenie nowej Rodziny (wymaga `accessCode`, gdy ustawiono `REGISTRATION_ACCESS_CODE`) z losowym `inviteCode` i rolą `OWNER` |
+| `/api/family/join` | `POST` | Sesja (`familyId == null`) | Tak (IP + User) | Dołączenie do Rodziny po `inviteCode` z rolą `MEMBER` |
+| `/api/family` | `GET`, `PATCH` | Sesja + Rodzina (`PATCH`: `OWNER`) | Standardowy | Pobranie danych Rodziny/członków; aktualizacja nazwy lub `aiModel` |
+| `/api/family/invite/rotate` | `POST` | `OWNER` | Tak (User) | Wygenerowanie nowego kryptograficznie losowego `inviteCode` |
+| `/api/family/members/[userId]` | `DELETE` | `OWNER` (lub `self` dla `MEMBER`) | Standardowy | Usunięcie członka z Rodziny lub opuszczenie Rodziny |
+| `/api/ai/models` | `GET` | `OWNER` | Tak (Family) | Pobranie listy modeli przez `openai.models.list()`, filtracja i sortowanie |
+| `/api/ai/test` | `POST` | `OWNER` | Tak (Family) | Testowe zapytanie do Responses API dla wskazanego/zapisanego modelu |
+| `/api/dishes` | `GET`, `POST` | Sesja + Rodzina | Standardowy | Lista potraw (szukanie, kategoria, tagi) oraz tworzenie potrawy ze składnikami |
+| `/api/dishes/[id]` | `GET`, `PATCH`, `DELETE` | Sesja + Rodzina | Standardowy | Szczegóły, edycja i usuwanie potrawy (zawsze z `where: { id, familyId }`) |
+| `/api/ai/dishes/enrich` | `POST` | Sesja + Rodzina | Tak (Family) | Uzupełnienie składników i przepisu dla potrawy przez Responses API |
+| `/api/ai/ideas` | `POST` | Sesja + Rodzina | Tak (Family) | Generator 5 pomysłów AI (tryb składnikowy `INGREDIENTS` lub odkrywania smaków `TASTE_DISCOVERY` z opcją profilu smaków Rodziny i `excludeTitles`) + linki hybrydowe + opcjonalny `web_search` |
+| `/api/meal-plans` | `GET`, `POST` | Sesja + Rodzina | Standardowy | Pobranie kalendarza z zakresu dat; dodanie wpisu posiłku |
+| `/api/meal-plans/[id]` | `PATCH`, `DELETE` | Sesja + Rodzina | Standardowy | Zmiana porcji, flagi `isLeftover`, daty/slotu lub usunięcie wpisu |
+| `/api/meal-plans/copy` | `POST` | Sesja + Rodzina | Standardowy | Skopiowanie wpisu na kolejny dzień (opcjonalnie z `isLeftover = true`) |
+| `/api/ai/meal-plan` | `POST` | Sesja + Rodzina | Tak (Family) | Wygenerowanie propozycji (Draft) planu tygodniowego przez Responses API |
+| `/api/meal-plans/commit-draft` | `POST` | Sesja + Rodzina | Standardowy | Transakcyjne zapisanie nowości AI (opcjonalne) oraz wpisów w kalendarzu |
+| `/api/shopping-lists` | `GET`, `POST` | Sesja + Rodzina | Standardowy | Lista zakupów Rodziny oraz wygenerowanie nowej listy z agregacją składników |
+| `/api/shopping-lists/[id]` | `GET`, `DELETE` | Sesja + Rodzina | Standardowy | Pobranie pozycji listy (dla pollingu w Trybie Sklepu) oraz usunięcie listy |
+| `/api/shopping-lists/[id]/items` | `POST` | Sesja + Rodzina | Standardowy | Dodanie produktu ręcznie spoza planu |
+| `/api/shopping-lists/[id]/items/[itemId]` | `PATCH`, `DELETE` | Sesja + Rodzina | Standardowy | Przełączenie `checked`, edycja lub usunięcie pozycji z listy |
+| `/api/shopping-lists/[id]/clear-checked` | `POST` | Sesja + Rodzina | Standardowy | Usunięcie wszystkich kupionych (`checked: true`) pozycji z listy |
+
+---
+
+## 5. Architektura integracji z OpenAI Responses API
+
+### Fabryka klienta OpenAI (`getOpenAiClient`)
+- Endpointy AI nie korzystają bezpośrednio z globalnego singletona OpenAI, lecz wywołują `getOpenAiClient(familyId)` z `src/lib/ai/client.ts`.
+- W wersji v1 funkcja zwraca klienta skonfigurowanego serwerowym `process.env.OPENAI_API_KEY`.
+- Takie rozdzielenie pozwala w przyszłości bezinwazyjnie dodać obsługę zaszyfrowanego klucza `OPENAI_API_KEY` per Rodzina (wystarczy zmiana wewnątrz `getOpenAiClient(familyId)` bez modyfikacji endpointów).
+
+### Zasada wyboru modelu (`resolveAiModel`)
+1. Backend pobiera rekord `Family` po `session.familyId`.
+2. Jeśli `family.aiModel` jest ustawione i niepuste – używa go.
+3. W przeciwnym razie używa `process.env.OPENAI_DEFAULT_MODEL`.
+4. Jeśli żadna wartość nie jest dostępna, zwraca czytelny błąd konfiguracyjny po polsku (`400 Bad Request`) z zachętą do ustawienia modelu w zakładce `Rodzina -> Ustawienia AI`.
+5. ID modelu jest zawsze walidowane pod kątem bezpiecznych znaków (`/^[a-zA-Z0-9._:-]{2,100}$/`).
+
+### Filtrowanie dostępnych modeli (`GET /api/ai/models`)
+- Wywołanie `openai.models.list()`.
+- Odrzucenie modeli, których `id` zawiera (case-insensitive) którykolwiek z ciągów wykluczonych:
+  `embedding`, `whisper`, `tts`, `dall-e`, `moderation`, `audio`, `realtime`, `transcribe`, `sora`, `babbage`, `davinci`.
+- Sortowanie malejąco po polu `created` (najnowsze modele na początku listy).
+
+### Structured Outputs i `web_search`
+- Wszystkie wywołania generujące dane domenowe korzystają z `openai.responses.create` ze schematem JSON wygenerowanym z `zod` (np. przez `zodTextFormat` z `openai/helpers/zod` lub jawnym JSON Schema walidowanym następnie przez `zod.parse()`).
+- **Separacja instrukcji od danych użytkownika:** Rola systemowa i ścisłe reguły formatowania trafiają do parametru `instructions`, natomiast dane użytkownika (składniki w lodówce, uwagi do planu, nazwy potraw) są przekazywane wyłącznie w `input` jako strukturalne dane.
+- **Tryb hybrydowy linków i fallback `web_search`:**
+  - Linki wyszukiwania (*Google*, *Kwestia Smaku*, *AniaGotuje*) generowane są zawsze deterministycznie w kodzie po stronie serwera/klienta (`encodeURIComponent`).
+  - Gdy użytkownik włączy przełącznik `Web Search`, zapytanie do `openai.responses.create` dołącza `tools: [{ type: 'web_search_preview', user_location: { type: 'approximate', country: 'PL' } }]` (typ narzędzia w SDK `openai@4.104.0`).
+  - Jeśli wywołanie zakończy się błędem informującym o braku wsparcia narzędzia przez wybrany model (np. `400` / unsupported tool), backend loguje ostrzeżenie bez sekretów i natychmiast ponawia zapytanie bez `tools`, dołączając do odpowiedzi flagę `webSearchFallbackUsed: true`.
+  - Każdy URL zwrócony w odpowiedzi lub cytowaniach jest walidowany przez `isSafeHttpUrl()` (wyłącznie `http:` / `https:`) przed zwróceniem do klienta.
+
+### Profil smaków Rodziny i wykluczenia w Generatorze Pomysłów (`POST /api/ai/ideas`)
+- W trybie `TASTE_DISCOVERY` przy włączonym `useFamilyTasteProfile: true` backend pobiera z bazy kompaktową listę zapisanych potraw tej Rodziny (`where: { familyId: session.familyId }`, limit maks. 80 rekordów: `name`, `category`, `tags`) i przekazuje ją w `input` do Responses API, instruując model w `instructions`, aby wydedukował profil smakowy i zaproponował **nowe** potrawy niebędące duplikatami tej listy (wraz z polem `matchReason`).
+- Przy akcji **„Wyszukaj inne”** klient przesyła w żądaniu tablicę `excludeTitles` (maks. 30 tytułów z bieżącej sesji wyszukiwania, po maks. 120 znaków każdy). Backend przekazuje ją w `input`, aby model zwrócił 5 innych, niepowtarzających się propozycji.
+
+---
+
+## 6. Algorytm agregacji Listy Zakupów
+
+1. Pobranie wszystkich `MealPlanEntry` należących do `familyId` w zakresie `[dateFrom, dateTo]`, gdzie `isLeftover === false`, wraz z powiązanym `Dish` i `Ingredient[]`.
+2. Dla każdego składnika wyliczenie przeskalowanej ilości:
+   `scaledAmount = ingredient.amount * (entry.servings / Math.max(entry.dish.defaultServings, 1))`.
+3. Konwersja do jednostki kanonicznej przed grupowaniem:
+   - `KG` → jednostka bazowa `G`, wartość `* 1000`,
+   - `L` → jednostka bazowa `ML`, wartość `* 1000`,
+   - pozostałe jednostki zachowują własną jednostkę bazową.
+4. Klucz grupowania: `${normalizeName(ingredient.name)}::${baseUnit}`. Jeśli w koszyku dla tego samego składnika wystąpią różne niekompatybilne jednostki (np. `SZT` i `G`), tworzone są osobne pozycje.
+5. Po zsumowaniu:
+   - jeśli `baseUnit === 'G'` i `total >= 1000`: zamiana na `KG`, `total = round2(total / 1000)`,
+   - jeśli `baseUnit === 'ML'` i `total >= 1000`: zamiana na `L`, `total = round2(total / 1000)`,
+   - w przeciwnym razie zaokrąglenie do rozsądnej precyzji (maks. 2 miejsca po przecinku).
+6. Zapis pozycji w ramach nowej `ShoppingList` z przypisaniem `shoppingCategory`.
+
+---
+
+## 7. Architektura wdrożenia (Proxmox + zewnętrzny Cloudflare Tunnel)
+
+Aplikacja działa w sieci wewnętrznej na hoście/VM w Proxmoxie w postaci **wyłącznie dwóch kontenerów** zarządzanych przez `docker-compose.yml`. Zewnętrzny demon `cloudflared` (działający już w sieci LAN) kieruje ruch HTTPS do portu aplikacji (`APP_PORT`, domyślnie `3000`).
+
+```mermaid
+flowchart LR
+    U["Użytkownik (Przeglądarka / PWA)"] -->|HTTPS| CF["Cloudflare Edge"]
+    CF -->|Tunel szyfrowany| CFD["Zewnętrzny cloudflared (LAN)"]
+    CFD -->|"HTTP + X-Forwarded-Proto + CF-Connecting-IP"| APP["Kontener app (Next.js standalone, non-root, :3000)"]
+    APP -->|"Sieć wewnętrzna Docker (Prisma)"| DB["Kontener db (PostgreSQL 16, bez otwartego portu na hosta)"]
+    DB --- VOL[("Wolumen pgdata")]
+```
+
+### Wymagania konfiguracyjne Dockera i proxy
+- **`Dockerfile`:**
+  - Etap 1 (`deps`): instalacja zależności produkcyjnych/budowania (`npm ci`).
+  - Etap 2 (`builder`): `npx prisma generate` oraz `npm run build` (z `output: 'standalone'`).
+  - Etap 3 (`runner`): lekki obraz `node:22-alpine`, utworzony dedykowany użytkownik/grupa non-root (`nextjs:nodejs`, UID/GID `1001`), kopiowanie `.next/standalone`, `.next/static`, `public`, `prisma/` i klienta Prisma, `USER nextjs`, `EXPOSE 3000`.
+- **`docker-compose.yml`:**
+  - Usługa `db`: `postgres:16-alpine`, zmienne `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, wolumen `pgdata:/var/lib/postgresql/data`, `healthcheck` (`pg_isready`), **brak sekcji `ports`** (baza dostępna wyłącznie w wewnętrznej sieci Dockera).
+  - Usługa `app`: `build: .`, port `${APP_PORT:-3000}:3000`, `depends_on: db (condition: service_healthy)`, zmienne z `.env` (`DATABASE_URL`, `SESSION_SECRET`, `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, `REGISTRATION_ACCESS_CODE`, `NODE_ENV=production`).
+  - **Brak** kontenera `cloudflared`.
+- **Obsługa reverse proxy (`X-Forwarded-Proto`):**
+  - Ponieważ TLS kończy się na Cloudflare / `cloudflared`, połączenie do kontenera `app` wewnątrz LAN odbywa się po HTTP.
+  - Aplikacja rozpoznaje protokół HTTPS na podstawie `request.headers.get('x-forwarded-proto') === 'https'` (lub `NODE_ENV === 'production'` przy wymuszonym dostępie przez tunel), aby prawidłowo ustawiać flagę `Secure` na ciasteczku sesyjnym oraz weryfikować nagłówki `Origin` / `Host`.

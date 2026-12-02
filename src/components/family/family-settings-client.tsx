@@ -1,0 +1,677 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import type { FamilyRole } from "@prisma/client";
+import {
+  Check,
+  Copy,
+  LogOut,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  UserMinus,
+  Users,
+} from "lucide-react";
+import { FAMILY_ROLE_LABELS } from "@/lib/labels";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Select } from "@/components/ui/select";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Dialog } from "@/components/ui/dialog";
+
+export interface FamilyMemberDto {
+  id: string;
+  name: string;
+  email: string;
+  role: FamilyRole | null;
+  createdAt: string;
+}
+
+export interface FamilySettingsInitialData {
+  family: {
+    id: string;
+    name: string;
+    inviteCode: string | null;
+    aiModel: string | null;
+    defaultAiModel: string | null;
+    effectiveAiModel: string | null;
+    members: FamilyMemberDto[];
+  };
+  currentUser: {
+    id: string;
+    name: string;
+    email: string;
+    role: FamilyRole;
+  };
+}
+
+interface OpenAiModelOption {
+  id: string;
+  created: number;
+  ownedBy: string;
+}
+
+export function FamilySettingsClient({
+  initialData,
+}: {
+  initialData: FamilySettingsInitialData;
+}) {
+  const router = useRouter();
+  const isOwner = initialData.currentUser.role === "OWNER";
+
+  const [familyName, setFamilyName] = React.useState(initialData.family.name);
+  const [inviteCode, setInviteCode] = React.useState(initialData.family.inviteCode);
+  const [members, setMembers] = React.useState(initialData.family.members);
+  const [savedAiModel, setSavedAiModel] = React.useState(initialData.family.aiModel ?? "");
+  const [effectiveAiModel, setEffectiveAiModel] = React.useState(
+    initialData.family.effectiveAiModel,
+  );
+
+  const [availableModels, setAvailableModels] = React.useState<OpenAiModelOption[]>([]);
+  const [selectedListModel, setSelectedListModel] = React.useState(
+    initialData.family.aiModel ?? "",
+  );
+  const [customModelId, setCustomModelId] = React.useState(initialData.family.aiModel ?? "");
+
+  const [copiedCode, setCopiedCode] = React.useState(false);
+  const [rotateDialogOpen, setRotateDialogOpen] = React.useState(false);
+
+  const [familyStatus, setFamilyStatus] = React.useState<{
+    type: "success" | "destructive";
+    message: string;
+  } | null>(null);
+  const [aiStatus, setAiStatus] = React.useState<{
+    type: "success" | "destructive";
+    message: string;
+  } | null>(null);
+
+  const [isSavingName, setIsSavingName] = React.useState(false);
+  const [isRotatingCode, setIsRotatingCode] = React.useState(false);
+  const [isLoadingModels, setIsLoadingModels] = React.useState(false);
+  const [isSavingAi, setIsSavingAi] = React.useState(false);
+  const [isTestingAi, setIsTestingAi] = React.useState(false);
+  const [removingUserId, setRemovingUserId] = React.useState<string | null>(null);
+
+  async function handleCopyInviteCode() {
+    if (!inviteCode) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(inviteCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      setFamilyStatus({
+        type: "destructive",
+        message: "Nie udało się skopiować kodu do schowka.",
+      });
+    }
+  }
+
+  async function handleSaveFamilyName(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFamilyStatus(null);
+    setIsSavingName(true);
+
+    try {
+      const response = await fetch("/api/family", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: familyName }),
+      });
+      const data = (await response.json()) as {
+        family?: { name: string };
+        error?: string;
+      };
+      if (!response.ok) {
+        setFamilyStatus({
+          type: "destructive",
+          message: data.error ?? "Nie udało się zapisać nazwy Rodziny.",
+        });
+        return;
+      }
+
+      if (data.family) {
+        setFamilyName(data.family.name);
+      }
+      setFamilyStatus({
+        type: "success",
+        message: "Nazwa Rodziny została zaktualizowana.",
+      });
+      router.refresh();
+    } catch {
+      setFamilyStatus({
+        type: "destructive",
+        message: "Błąd połączenia z serwerem.",
+      });
+    } finally {
+      setIsSavingName(false);
+    }
+  }
+
+  async function handleRotateInviteCode() {
+    setFamilyStatus(null);
+    setIsRotatingCode(true);
+
+    try {
+      const response = await fetch("/api/family/invite/rotate", {
+        method: "POST",
+      });
+      const data = (await response.json()) as { inviteCode?: string; error?: string };
+      if (!response.ok || !data.inviteCode) {
+        setFamilyStatus({
+          type: "destructive",
+          message: data.error ?? "Nie udało się wygenerować nowego kodu zaproszenia.",
+        });
+        return;
+      }
+
+      setInviteCode(data.inviteCode);
+      setRotateDialogOpen(false);
+      setFamilyStatus({
+        type: "success",
+        message: "Wygenerowano nowy kod zaproszenia. Poprzedni kod jest już nieaktywny.",
+      });
+    } catch {
+      setFamilyStatus({
+        type: "destructive",
+        message: "Błąd połączenia z serwerem.",
+      });
+    } finally {
+      setIsRotatingCode(false);
+    }
+  }
+
+  async function handleRemoveOrLeave(memberId: string, isSelf: boolean) {
+    setFamilyStatus(null);
+    setRemovingUserId(memberId);
+
+    try {
+      const response = await fetch(`/api/family/members/${encodeURIComponent(memberId)}`, {
+        method: "DELETE",
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        setFamilyStatus({
+          type: "destructive",
+          message: data.error ?? "Operacja nie powiodła się.",
+        });
+        return;
+      }
+
+      if (isSelf) {
+        router.push("/onboarding");
+        router.refresh();
+        return;
+      }
+
+      setMembers((prev) => prev.filter((item) => item.id !== memberId));
+      setFamilyStatus({
+        type: "success",
+        message: "Członek został usunięty z Rodziny.",
+      });
+    } catch {
+      setFamilyStatus({
+        type: "destructive",
+        message: "Błąd połączenia z serwerem.",
+      });
+    } finally {
+      setRemovingUserId(null);
+    }
+  }
+
+  async function handleFetchModels() {
+    setAiStatus(null);
+    setIsLoadingModels(true);
+
+    try {
+      const response = await fetch("/api/ai/models");
+      const data = (await response.json()) as {
+        models?: OpenAiModelOption[];
+        error?: string;
+      };
+      if (!response.ok || !data.models) {
+        setAiStatus({
+          type: "destructive",
+          message: data.error ?? "Nie udało się pobrać modeli z OpenAI.",
+        });
+        return;
+      }
+
+      setAvailableModels(data.models);
+      setAiStatus({
+        type: "success",
+        message: `Pobrano ${data.models.length} dostępnych modeli tekstowych z OpenAI.`,
+      });
+    } catch {
+      setAiStatus({
+        type: "destructive",
+        message: "Błąd połączenia z serwerem podczas pobierania modeli.",
+      });
+    } finally {
+      setIsLoadingModels(false);
+    }
+  }
+
+  function resolveCandidateModelInput(): string {
+    const custom = customModelId.trim();
+    if (custom.length > 0) {
+      return custom;
+    }
+    return selectedListModel.trim();
+  }
+
+  async function handleSaveAiModel() {
+    setAiStatus(null);
+    setIsSavingAi(true);
+
+    const candidate = resolveCandidateModelInput();
+
+    try {
+      const response = await fetch("/api/family", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ aiModel: candidate === "" ? null : candidate }),
+      });
+      const data = (await response.json()) as {
+        family?: {
+          aiModel: string | null;
+          effectiveAiModel: string | null;
+        };
+        error?: string;
+      };
+      if (!response.ok || !data.family) {
+        setAiStatus({
+          type: "destructive",
+          message: data.error ?? "Nie udało się zapisać ustawień modelu AI.",
+        });
+        return;
+      }
+
+      setSavedAiModel(data.family.aiModel ?? "");
+      setEffectiveAiModel(data.family.effectiveAiModel);
+      setAiStatus({
+        type: "success",
+        message: data.family.aiModel
+          ? `Zapisano model AI Rodziny: ${data.family.aiModel}.`
+          : "Wyczyszczono własny model — używany będzie domyślny model serwera.",
+      });
+    } catch {
+      setAiStatus({
+        type: "destructive",
+        message: "Błąd połączenia z serwerem.",
+      });
+    } finally {
+      setIsSavingAi(false);
+    }
+  }
+
+  async function handleTestAiConnection() {
+    setAiStatus(null);
+    setIsTestingAi(true);
+
+    const candidate = resolveCandidateModelInput();
+
+    try {
+      const response = await fetch("/api/ai/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(candidate ? { model: candidate } : {}),
+      });
+      const data = (await response.json()) as {
+        ok?: boolean;
+        model?: string;
+        latencyMs?: number;
+        message?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !data.ok) {
+        setAiStatus({
+          type: "destructive",
+          message: data.error ?? "Test połączenia z AI nie powiódł się.",
+        });
+        return;
+      }
+
+      setAiStatus({
+        type: "success",
+        message: `${data.message ?? "Połączenie działa."} Model: ${data.model} (${data.latencyMs} ms).`,
+      });
+    } catch {
+      setAiStatus({
+        type: "destructive",
+        message: "Błąd połączenia z serwerem podczas testu AI.",
+      });
+    } finally {
+      setIsTestingAi(false);
+    }
+  }
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/login");
+    router.refresh();
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-[var(--foreground)]">
+          Rodzina i Ustawienia AI
+        </h1>
+        <p className="text-sm text-[var(--muted-foreground)]">
+          Zarządzaj domownikami, kodem zaproszenia oraz modelem AI używanym przez Waszą Rodzinę.
+        </p>
+      </div>
+
+      {/* Sekcja Rodziny */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Users className="h-5 w-5 text-[var(--primary)]" aria-hidden="true" />
+            <CardTitle>Informacje o Rodzinie</CardTitle>
+          </div>
+          <CardDescription>
+            Wspólna przestrzeń do planowania posiłków, przechowywania przepisów i listy zakupów.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          {familyStatus ? (
+            <Alert variant={familyStatus.type}>
+              <AlertDescription>{familyStatus.message}</AlertDescription>
+            </Alert>
+          ) : null}
+
+          {isOwner ? (
+            <form onSubmit={handleSaveFamilyName} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="flex-1 space-y-1.5">
+                <Label htmlFor="family-name-input">Nazwa Rodziny</Label>
+                <Input
+                  id="family-name-input"
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  value={familyName}
+                  onChange={(event) => setFamilyName(event.target.value)}
+                />
+              </div>
+              <Button type="submit" disabled={isSavingName}>
+                {isSavingName ? "Zapisywanie..." : "Zapisz nazwę"}
+              </Button>
+            </form>
+          ) : (
+            <div>
+              <p className="text-xs font-medium text-[var(--muted-foreground)]">Nazwa Rodziny</p>
+              <p className="text-base font-semibold text-[var(--foreground)]">{familyName}</p>
+            </div>
+          )}
+
+          {isOwner && inviteCode ? (
+            <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/50 p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-sm font-medium text-[var(--foreground)]">
+                    Kod zaproszenia dla domowników
+                  </p>
+                  <p className="text-xs text-[var(--muted-foreground)]">
+                    Przekaż ten kod bliskim, aby dołączyli podczas rejestracji lub w kroku
+                    onboardingu.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 font-mono text-sm font-semibold tracking-wider text-[var(--foreground)]">
+                    {inviteCode}
+                  </code>
+                  <Button variant="outline" size="sm" onClick={handleCopyInviteCode}>
+                    {copiedCode ? (
+                      <>
+                        <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                        Skopiowano
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-4 w-4" aria-hidden="true" />
+                        Kopiuj
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRotateDialogOpen(true)}
+                  >
+                    <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                    Zmień kod
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Lista członków */}
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold text-[var(--foreground)]">
+              Członkowie Rodziny ({members.length})
+            </h3>
+            <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
+              {members.map((member) => {
+                const isSelf = member.id === initialData.currentUser.id;
+                const roleLabel = member.role ? FAMILY_ROLE_LABELS[member.role] : "Członek";
+                return (
+                  <div
+                    key={member.id}
+                    className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-[var(--foreground)]">
+                          {member.name}
+                        </span>
+                        <Badge variant={member.role === "OWNER" ? "default" : "secondary"}>
+                          {roleLabel}
+                        </Badge>
+                        {isSelf ? <Badge variant="outline">Ty</Badge> : null}
+                      </div>
+                      <p className="truncate text-xs text-[var(--muted-foreground)]">
+                        {member.email}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {isOwner && !isSelf ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={removingUserId === member.id}
+                          onClick={() => handleRemoveOrLeave(member.id, false)}
+                        >
+                          <UserMinus className="h-4 w-4" aria-hidden="true" />
+                          Usuń
+                        </Button>
+                      ) : null}
+                      {isSelf && (!isOwner || members.length === 1) ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={removingUserId === member.id}
+                          onClick={() => handleRemoveOrLeave(member.id, true)}
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          {isOwner ? "Usuń Rodzinę" : "Opuść Rodzinę"}
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Sekcja Ustawienia AI */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-[var(--primary)]" aria-hidden="true" />
+            <CardTitle>Ustawienia AI</CardTitle>
+          </div>
+          <CardDescription>
+            Dynamiczny wybór modelu OpenAI (Responses API) używanego do przepisów, pomysłów i
+            automatycznego planera tygodnia.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          {aiStatus ? (
+            <Alert variant={aiStatus.type}>
+              <AlertDescription>{aiStatus.message}</AlertDescription>
+            </Alert>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/50 px-4 py-3 text-sm">
+            <span className="text-[var(--muted-foreground)]">Aktywny model Rodziny:</span>
+            {effectiveAiModel ? (
+              <>
+                <code className="rounded bg-[var(--card)] px-2 py-0.5 font-mono font-semibold text-[var(--foreground)]">
+                  {effectiveAiModel}
+                </code>
+                <Badge variant={savedAiModel ? "success" : "secondary"}>
+                  {savedAiModel ? "Ustawienie Rodziny" : "Domyślny serwera"}
+                </Badge>
+              </>
+            ) : (
+              <Badge variant="warning">Nie skonfigurowano modelu</Badge>
+            )}
+          </div>
+
+          {isOwner ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isLoadingModels}
+                  onClick={handleFetchModels}
+                >
+                  <RefreshCw
+                    className={`h-4 w-4 ${isLoadingModels ? "animate-spin" : ""}`}
+                    aria-hidden="true"
+                  />
+                  {isLoadingModels
+                    ? "Pobieranie modeli..."
+                    : "Pobierz dostępne modele z OpenAI"}
+                </Button>
+              </div>
+
+              {availableModels.length > 0 ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="ai-model-select">Lista pobranych modeli (od najnowszych)</Label>
+                  <Select
+                    id="ai-model-select"
+                    value={selectedListModel}
+                    onChange={(event) => {
+                      const nextValue = event.target.value;
+                      setSelectedListModel(nextValue);
+                      setCustomModelId(nextValue);
+                    }}
+                  >
+                    <option value="">-- Wybierz model z listy --</option>
+                    {availableModels.map((model) => {
+                      const createdDate = new Date(model.created * 1000).toLocaleDateString(
+                        "pl-PL",
+                      );
+                      return (
+                        <option key={model.id} value={model.id}>
+                          {model.id} ({createdDate})
+                        </option>
+                      );
+                    })}
+                  </Select>
+                </div>
+              ) : null}
+
+              <div className="space-y-1.5">
+                <Label htmlFor="custom-ai-model">Własne ID modelu (nadpisuje listę)</Label>
+                <Input
+                  id="custom-ai-model"
+                  value={customModelId}
+                  onChange={(event) => setCustomModelId(event.target.value)}
+                  placeholder={
+                    initialData.family.defaultAiModel
+                      ? `Np. ${initialData.family.defaultAiModel} (zostaw puste, aby użyć domyślnego)`
+                      : "Np. gpt-4.1-mini lub gpt-5-mini"
+                  }
+                />
+                <p className="text-xs text-[var(--muted-foreground)]">
+                  Gdy pole jest niepuste, ma pierwszeństwo przed wyborem z listy. Wyczyszczenie
+                  pola i zapis przywraca domyślny model serwera (`OPENAI_DEFAULT_MODEL`).
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-3">
+                <Button type="button" disabled={isSavingAi} onClick={handleSaveAiModel}>
+                  {isSavingAi ? "Zapisywanie..." : "Zapisz model AI"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={isTestingAi}
+                  onClick={handleTestAiConnection}
+                >
+                  {isTestingAi ? "Testowanie..." : "Testuj połączenie z AI"}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-[var(--muted-foreground)]">
+              Konfigurację modelu AI może zmieniać wyłącznie właściciel Rodziny.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Konto użytkownika (przydatne na mobile) */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Twoje konto</CardTitle>
+          <CardDescription>
+            {initialData.currentUser.name} ({initialData.currentUser.email})
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button variant="outline" onClick={handleLogout}>
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            Wyloguj się
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Dialog
+        open={rotateDialogOpen}
+        onOpenChange={setRotateDialogOpen}
+        title="Zmienić kod zaproszenia?"
+        description="Poprzedni kod zaproszenia przestanie działać. Osoby, które już należą do Rodziny, zachowają dostęp."
+      >
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="outline" onClick={() => setRotateDialogOpen(false)}>
+            Anuluj
+          </Button>
+          <Button disabled={isRotatingCode} onClick={handleRotateInviteCode}>
+            {isRotatingCode ? "Generowanie..." : "Wygeneruj nowy kod"}
+          </Button>
+        </div>
+      </Dialog>
+    </div>
+  );
+}

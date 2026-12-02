@@ -1,0 +1,168 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum FamilyRole {
+  OWNER
+  MEMBER
+}
+
+enum DishCategory {
+  BREAKFAST
+  SOUP
+  MAIN_COURSE
+  ONE_POT
+  DINNER
+  SNACK_DESSERT
+}
+
+enum IngredientUnit {
+  G
+  KG
+  ML
+  L
+  SZT
+  LYZKA
+  LYZECZKA
+  SZKLANKA
+  OPAKOWANIE
+}
+
+enum ShoppingCategory {
+  PRODUCE
+  MEAT_FISH
+  DAIRY
+  BAKERY
+  DRY_GOODS
+  SPICES
+  OTHER
+}
+
+enum MealSlot {
+  BREAKFAST
+  SOUP
+  MAIN
+  DINNER
+  SNACK
+}
+
+model Family {
+  id            String          @id @default(cuid())
+  name          String
+  inviteCode    String          @unique
+  aiModel       String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  members       User[]
+  dishes        Dish[]
+  mealPlan      MealPlanEntry[]
+  shoppingLists ShoppingList[]
+}
+
+model User {
+  id           String      @id @default(cuid())
+  email        String      @unique
+  passwordHash String
+  name         String
+  role         FamilyRole?
+  familyId     String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  family       Family?     @relation(fields: [familyId], references: [id], onDelete: SetNull)
+
+  @@index([familyId])
+}
+
+model Dish {
+  id              String          @id @default(cuid())
+  familyId        String
+  name            String
+  category        DishCategory
+  defaultServings Int             @default(4)
+  prepTimeMinutes Int?
+  instructions    String?         @db.Text
+  sourceUrl       String?
+  tags            String[]        @default([])
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  family          Family          @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  ingredients     Ingredient[]
+  mealPlanEntries MealPlanEntry[]
+
+  @@index([familyId])
+  @@index([familyId, category])
+}
+
+model Ingredient {
+  id               String           @id @default(cuid())
+  dishId           String
+  name             String
+  amount           Float
+  unit             IngredientUnit
+  shoppingCategory ShoppingCategory
+
+  dish             Dish             @relation(fields: [dishId], references: [id], onDelete: Cascade)
+
+  @@index([dishId])
+}
+
+model MealPlanEntry {
+  id          String   @id @default(cuid())
+  familyId    String
+  dishId      String?
+  customTitle String?
+  date        DateTime @db.Date
+  slot        MealSlot
+  servings    Int      @default(4)
+  isLeftover  Boolean  @default(false)
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  family      Family   @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  dish        Dish?    @relation(fields: [dishId], references: [id], onDelete: Cascade)
+
+  @@index([familyId, date])
+  @@index([dishId])
+}
+
+model ShoppingList {
+  id        String             @id @default(cuid())
+  familyId  String
+  title     String
+  dateFrom  DateTime?          @db.Date
+  dateTo    DateTime?          @db.Date
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  family    Family             @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  items     ShoppingListItem[]
+
+  @@index([familyId, createdAt])
+}
+
+model ShoppingListItem {
+  id               String           @id @default(cuid())
+  shoppingListId   String
+  name             String
+  amount           Float?
+  unit             IngredientUnit?
+  shoppingCategory ShoppingCategory @default(OTHER)
+  checked          Boolean          @default(false)
+  isManual         Boolean          @default(false)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  shoppingList     ShoppingList     @relation(fields: [shoppingListId], references: [id], onDelete: Cascade)
+
+  @@index([shoppingListId])
+}

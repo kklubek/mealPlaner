@@ -1,0 +1,688 @@
+"use client";
+
+import * as React from "react";
+import type { MealSlot } from "@prisma/client";
+import {
+  ArrowLeft,
+  Check,
+  Minus,
+  Plus,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import {
+  formatPolishDayMonth,
+  getPolishWeekdayName,
+} from "@/lib/date-utils";
+import {
+  DIET_OPTIONS,
+  MEAL_SLOT_LABELS,
+  MEAL_SLOT_ORDER,
+} from "@/lib/labels";
+import { Dialog } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import type {
+  DishOptionDto,
+  DraftEntryDto,
+} from "@/components/plan/types";
+
+interface AutoPlannerDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  defaultStartDate: string;
+  dishes: DishOptionDto[];
+  onCommitted: (summaryMessage: string) => void;
+}
+
+type PlanSourceMode = "DB_ONLY" | "MIXED" | "AI_ONLY";
+
+const SOURCE_OPTIONS: Array<{
+  value: PlanSourceMode;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "DB_ONLY",
+    label: "Tylko baza",
+    description: "Wyłącznie potrawy zapisane w książce kucharskiej Rodziny.",
+  },
+  {
+    value: "MIXED",
+    label: "Miks (~70% baza + 30% nowości AI)",
+    description: "Łączy sprawdzone domowe dania ze świeżymi inspiracjami.",
+  },
+  {
+    value: "AI_ONLY",
+    label: "Tylko nowości AI",
+    description: "Zaproponuje całkowicie nowe przepisy na cały okres.",
+  },
+];
+
+interface ApiDraftResponse {
+  draft?: {
+    planSummary: string;
+    entries: Array<Omit<DraftEntryDto, "draftKey">>;
+  };
+  model?: string;
+  error?: string;
+}
+
+export function AutoPlannerDialog({
+  open,
+  onOpenChange,
+  defaultStartDate,
+  dishes,
+  onCommitted,
+}: AutoPlannerDialogProps) {
+  const [step, setStep] = React.useState<"config" | "draft">("config");
+
+  const [startDate, setStartDate] = React.useState(defaultStartDate);
+  const [daysCount, setDaysCount] = React.useState("7");
+  const [selectedSlots, setSelectedSlots] = React.useState<MealSlot[]>([
+    "SOUP",
+    "MAIN",
+  ]);
+  const [source, setSource] = React.useState<PlanSourceMode>(
+    dishes.length > 0 ? "MIXED" : "AI_ONLY",
+  );
+  const [defaultServings, setDefaultServings] = React.useState("4");
+  const [cuisine, setCuisine] = React.useState("");
+  const [diets, setDiets] = React.useState<string[]>(["STANDARD"]);
+  const [cookTwoDays, setCookTwoDays] = React.useState(true);
+  const [meatlessFriday, setMeatlessFriday] = React.useState(false);
+  const [avoidLast14Days, setAvoidLast14Days] = React.useState(true);
+  const [notes, setNotes] = React.useState("");
+
+  const [isGenerating, setIsGenerating] = React.useState(false);
+  const [isCommitting, setIsCommitting] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const [planSummary, setPlanSummary] = React.useState("");
+  const [usedModel, setUsedModel] = React.useState<string | null>(null);
+  const [draftEntries, setDraftEntries] = React.useState<DraftEntryDto[]>([]);
+  const [saveNewDishesToLibrary, setSaveNewDishesToLibrary] = React.useState(true);
+  const [overwriteExistingSlots, setOverwriteExistingSlots] = React.useState(false);
+
+  React.useEffect(() => {
+    if (open) {
+      setStartDate(defaultStartDate);
+      setError(null);
+    }
+  }, [open, defaultStartDate]);
+
+  function toggleSlot(slot: MealSlot) {
+    setSelectedSlots((prev) => {
+      if (prev.includes(slot)) {
+        if (prev.length === 1) {
+          return prev;
+        }
+        return prev.filter((item) => item !== slot);
+      }
+      return [...prev, slot];
+    });
+  }
+
+  function toggleDiet(value: string) {
+    setDiets((prev) => {
+      if (value === "STANDARD") {
+        return ["STANDARD"];
+      }
+      const withoutStandard = prev.filter((item) => item !== "STANDARD");
+      if (withoutStandard.includes(value)) {
+        const next = withoutStandard.filter((item) => item !== value);
+        return next.length === 0 ? ["STANDARD"] : next;
+      }
+      return [...withoutStandard, value];
+    });
+  }
+
+  async function handleGenerateDraft(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+
+    const parsedDays = Number.parseInt(daysCount, 10);
+    const parsedServings = Number.parseInt(defaultServings, 10);
+
+    setIsGenerating(true);
+    try {
+      const response = await fetch("/api/ai/meal-plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          startDate,
+          daysCount: Number.isFinite(parsedDays) ? parsedDays : 7,
+          slots: selectedSlots,
+          source,
+          defaultServings: Number.isFinite(parsedServings) ? parsedServings : 4,
+          cuisine: cuisine.trim(),
+          diets,
+          cookTwoDaysForSoupsAndOnePot: cookTwoDays,
+          meatlessOrFishFriday: meatlessFriday,
+          avoidLast14Days,
+          notes: notes.trim(),
+        }),
+      });
+
+      const data = (await response.json()) as ApiDraftResponse;
+      if (!response.ok || !data.draft) {
+        setError(data.error ?? "Nie udało się wygenerować planu tygodniowego.");
+        return;
+      }
+
+      setPlanSummary(data.draft.planSummary);
+      setUsedModel(data.model ?? null);
+      setDraftEntries(
+        data.draft.entries.map((item, idx) => ({
+          ...item,
+          draftKey: `${item.date}-${item.slot}-${idx}`,
+        })),
+      );
+      setStep("draft");
+    } catch {
+      setError("Błąd połączenia z serwerem podczas generowania planu.");
+    } finally {
+      setIsGenerating(false);
+    }
+  }
+
+  function updateDraftEntry(draftKey: string, patch: Partial<DraftEntryDto>) {
+    setDraftEntries((prev) =>
+      prev.map((entry) => (entry.draftKey === draftKey ? { ...entry, ...patch } : entry)),
+    );
+  }
+
+  function removeDraftEntry(draftKey: string) {
+    setDraftEntries((prev) => prev.filter((entry) => entry.draftKey !== draftKey));
+  }
+
+  function swapDraftDishWithLibrary(draftKey: string, newDishId: string) {
+    const selectedDish = dishes.find((d) => d.id === newDishId);
+    if (!selectedDish) {
+      return;
+    }
+    updateDraftEntry(draftKey, {
+      sourceType: "FROM_DB",
+      dishId: selectedDish.id,
+      dishName: selectedDish.name,
+      dishCategory: selectedDish.category,
+      newDish: null,
+    });
+  }
+
+  async function handleCommitDraft() {
+    if (draftEntries.length === 0) {
+      setError("Plan jest pusty. Wróć do konfiguratora lub dodaj pozycje.");
+      return;
+    }
+
+    setError(null);
+    setIsCommitting(true);
+
+    try {
+      const response = await fetch("/api/meal-plans/commit-draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          saveNewDishesToLibrary,
+          overwriteExistingSlots,
+          entries: draftEntries.map((entry) => ({
+            date: entry.date,
+            slot: entry.slot,
+            sourceType: entry.sourceType,
+            dishId: entry.dishId,
+            servings: entry.servings,
+            isLeftover: entry.isLeftover,
+            notes: entry.notes,
+            newDish: entry.newDish,
+          })),
+        }),
+      });
+
+      const data = (await response.json()) as {
+        createdEntriesCount?: number;
+        createdDishesCount?: number;
+        error?: string;
+      };
+      if (!response.ok) {
+        setError(data.error ?? "Nie udało się zapisać planu do kalendarza.");
+        return;
+      }
+
+      const entriesMsg = `Wpisano ${data.createdEntriesCount ?? draftEntries.length} posiłków do kalendarza`;
+      const dishesMsg =
+        data.createdDishesCount && data.createdDishesCount > 0
+          ? ` oraz zapisano ${data.createdDishesCount} nowych potraw w bazie`
+          : "";
+
+      setStep("config");
+      onOpenChange(false);
+      onCommitted(`${entriesMsg}${dishesMsg}.`);
+    } catch {
+      setError("Błąd połączenia z serwerem podczas zatwierdzania planu.");
+    } finally {
+      setIsCommitting(false);
+    }
+  }
+
+  const groupedByDate = React.useMemo(() => {
+    const map = new Map<string, DraftEntryDto[]>();
+    for (const entry of draftEntries) {
+      const list = map.get(entry.date) ?? [];
+      list.push(entry);
+      map.set(entry.date, list);
+    }
+    return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
+  }, [draftEntries]);
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title={
+        step === "config"
+          ? "Zaplanuj automatycznie z AI"
+          : "Podgląd propozycji planu (Draft)"
+      }
+      description={
+        step === "config"
+          ? "Skonfiguruj zakres dni, źródło potraw i preferencje. Zobaczysz podgląd przed zapisaniem do kalendarza."
+          : usedModel
+            ? `Wygenerowano modelem ${usedModel}. Możesz skorygować dowolny slot przed zatwierdzeniem.`
+            : "Sprawdź i ewentualnie skoryguj propozycję przed zapisem."
+      }
+      className="sm:max-w-3xl"
+    >
+      {error ? (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {step === "config" ? (
+        <form onSubmit={handleGenerateDraft} className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="auto-plan-start">Data początkowa</Label>
+              <Input
+                id="auto-plan-start"
+                type="date"
+                required
+                value={startDate}
+                onChange={(event) => setStartDate(event.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="auto-plan-days">Liczba dni (1–14)</Label>
+              <Input
+                id="auto-plan-days"
+                type="number"
+                min={1}
+                max={14}
+                required
+                value={daysCount}
+                onChange={(event) => setDaysCount(event.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="auto-plan-servings">Domyślne porcje</Label>
+              <Input
+                id="auto-plan-servings"
+                type="number"
+                min={1}
+                max={30}
+                required
+                value={defaultServings}
+                onChange={(event) => setDefaultServings(event.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Sloty posiłków do zaplanowania</Label>
+            <div className="flex flex-wrap gap-2">
+              {MEAL_SLOT_ORDER.map((slot) => {
+                const active = selectedSlots.includes(slot);
+                return (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => toggleSlot(slot)}
+                    className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      active
+                        ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--accent-foreground)]"
+                        : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
+                    }`}
+                  >
+                    {MEAL_SLOT_LABELS[slot]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Źródło potraw</Label>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {SOURCE_OPTIONS.map((opt) => {
+                const disabled = opt.value === "DB_ONLY" && dishes.length === 0;
+                const active = source === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => setSource(opt.value)}
+                    className={`cursor-pointer rounded-xl border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                      active
+                        ? "border-[var(--primary)] bg-[var(--accent)]/60"
+                        : "border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)]/50"
+                    }`}
+                  >
+                    <p className="text-xs font-semibold text-[var(--foreground)]">
+                      {opt.label}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">
+                      {opt.description}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="auto-plan-cuisine">Preferowana kuchnia (opcjonalnie)</Label>
+              <Input
+                id="auto-plan-cuisine"
+                maxLength={60}
+                value={cuisine}
+                onChange={(event) => setCuisine(event.target.value)}
+                placeholder="Np. Polska, Włoska, Dowolna"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Dieta / ograniczenia</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {DIET_OPTIONS.map((diet) => {
+                  const active = diets.includes(diet.value);
+                  return (
+                    <button
+                      key={diet.value}
+                      type="button"
+                      onClick={() => toggleDiet(diet.value)}
+                      className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        active
+                          ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--accent-foreground)]"
+                          : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]"
+                      }`}
+                    >
+                      {diet.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/40 p-3.5">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="rule-two-days" className="text-xs sm:text-sm">
+                Gotowanie zup i dań jednogarnkowych na 2 dni
+              </Label>
+              <Switch
+                id="rule-two-days"
+                checked={cookTwoDays}
+                onCheckedChange={setCookTwoDays}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="rule-friday" className="text-xs sm:text-sm">
+                Piątek bezmięsny / rybny
+              </Label>
+              <Switch
+                id="rule-friday"
+                checked={meatlessFriday}
+                onCheckedChange={setMeatlessFriday}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="rule-14-days" className="text-xs sm:text-sm">
+                Unikaj dań z ostatnich 14 dni
+              </Label>
+              <Switch
+                id="rule-14-days"
+                checked={avoidLast14Days}
+                onCheckedChange={setAvoidLast14Days}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="auto-plan-notes">Dodatkowe uwagi (opcjonalnie)</Label>
+            <Textarea
+              id="auto-plan-notes"
+              rows={2}
+              maxLength={500}
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+              placeholder="Np. W środę mamy gości (6 porcji), a w sobotę coś szybkiego do 25 min..."
+            />
+          </div>
+
+          <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+            >
+              Anuluj
+            </Button>
+            <Button type="submit" disabled={isGenerating}>
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              {isGenerating ? "Układanie planu..." : "Wygeneruj podgląd planu"}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className="space-y-4">
+          {planSummary ? (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+              <span className="font-semibold">Podsumowanie AI: </span>
+              {planSummary}
+            </div>
+          ) : null}
+
+          <div className="max-h-[48dvh] space-y-3 overflow-y-auto pr-1">
+            {groupedByDate.length === 0 ? (
+              <p className="py-6 text-center text-sm text-[var(--muted-foreground)]">
+                Usunięto wszystkie pozycje z podglądu.
+              </p>
+            ) : (
+              groupedByDate.map(([dateStr, items]) => (
+                <div
+                  key={dateStr}
+                  className="space-y-2 rounded-xl border border-[var(--border)] p-3"
+                >
+                  <p className="text-sm font-semibold text-[var(--foreground)]">
+                    {getPolishWeekdayName(dateStr)} ({formatPolishDayMonth(dateStr)})
+                  </p>
+                  <div className="space-y-2">
+                    {items.map((entry) => (
+                      <div
+                        key={entry.draftKey}
+                        className="flex flex-col gap-2 rounded-lg border border-[var(--border)]/80 bg-[var(--secondary)]/30 p-2.5 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="outline">
+                              {MEAL_SLOT_LABELS[entry.slot]}
+                            </Badge>
+                            <Badge
+                              variant={
+                                entry.sourceType === "FROM_DB" ? "success" : "warning"
+                              }
+                            >
+                              {entry.sourceType === "FROM_DB"
+                                ? "Z bazy"
+                                : "Nowość AI"}
+                            </Badge>
+                            {entry.isLeftover ? (
+                              <Badge variant="secondary">Dzień 2 (z wczoraj)</Badge>
+                            ) : null}
+                          </div>
+                          <p className="font-medium text-[var(--foreground)]">
+                            {entry.dishName}
+                          </p>
+                          {dishes.length > 0 ? (
+                            <div className="pt-1">
+                              <Select
+                                aria-label="Podmień na potrawę z bazy"
+                                className="h-8 text-xs"
+                                value={entry.sourceType === "FROM_DB" ? entry.dishId ?? "" : ""}
+                                onChange={(event) => {
+                                  if (event.target.value) {
+                                    swapDraftDishWithLibrary(
+                                      entry.draftKey,
+                                      event.target.value,
+                                    );
+                                  }
+                                }}
+                              >
+                                <option value="">
+                                  -- Podmień na inną potrawę z bazy --
+                                </option>
+                                {dishes.map((dish) => (
+                                  <option key={dish.id} value={dish.id}>
+                                    {dish.name}
+                                  </option>
+                                ))}
+                              </Select>
+                            </div>
+                          ) : null}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-1.5 py-1">
+                            <button
+                              type="button"
+                              aria-label="Zmniejsz liczbę porcji"
+                              onClick={() =>
+                                updateDraftEntry(entry.draftKey, {
+                                  servings: Math.max(1, entry.servings - 1),
+                                })
+                              }
+                              className="cursor-pointer rounded p-0.5 hover:bg-[var(--secondary)]"
+                            >
+                              <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <span className="min-w-12 text-center text-xs font-medium">
+                              {entry.servings} porc.
+                            </span>
+                            <button
+                              type="button"
+                              aria-label="Zwiększ liczbę porcji"
+                              onClick={() =>
+                                updateDraftEntry(entry.draftKey, {
+                                  servings: Math.min(30, entry.servings + 1),
+                                })
+                              }
+                              className="cursor-pointer rounded p-0.5 hover:bg-[var(--secondary)]"
+                            >
+                              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          <Button
+                            type="button"
+                            variant={entry.isLeftover ? "secondary" : "outline"}
+                            size="sm"
+                            className="h-8 px-2 text-xs"
+                            onClick={() =>
+                              updateDraftEntry(entry.draftKey, {
+                                isLeftover: !entry.isLeftover,
+                              })
+                            }
+                          >
+                            {entry.isLeftover ? "Dzień 2 ✓" : "Świeże"}
+                          </Button>
+
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            aria-label="Usuń propozycję z planu"
+                            onClick={() => removeDraftEntry(entry.draftKey)}
+                          >
+                            <Trash2
+                              className="h-4 w-4 text-[var(--destructive)]"
+                              aria-hidden="true"
+                            />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/40 p-3">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="draft-save-library" className="text-xs sm:text-sm">
+                Zapisz nowe propozycje AI w domowej bazie potraw
+              </Label>
+              <Switch
+                id="draft-save-library"
+                checked={saveNewDishesToLibrary}
+                onCheckedChange={setSaveNewDishesToLibrary}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="draft-overwrite" className="text-xs sm:text-sm">
+                Zastąp istniejące posiłki w tych samych slotach
+              </Label>
+              <Switch
+                id="draft-overwrite"
+                checked={overwriteExistingSlots}
+                onCheckedChange={setOverwriteExistingSlots}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isCommitting}
+              onClick={() => setStep("config")}
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              Wróć do konfiguracji
+            </Button>
+            <Button
+              type="button"
+              disabled={isCommitting || draftEntries.length === 0}
+              onClick={handleCommitDraft}
+            >
+              <Check className="h-4 w-4" aria-hidden="true" />
+              {isCommitting
+                ? "Zapisywanie planu..."
+                : "Zatwierdź i wpisz do kalendarza"}
+            </Button>
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}

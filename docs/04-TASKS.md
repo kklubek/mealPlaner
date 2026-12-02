@@ -1,0 +1,148 @@
+# 04-TASKS: Plan Wdrożenia i Checklista Zadań
+
+Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy etap przed przejściem do kolejnego.
+
+---
+
+## Faza 0: Dokumentacja i Baza Kontekstu (Spec-Driven Development)
+
+- [x] Utworzenie `docs/01-PRD.md` (wymagania funkcjonalne, User Stories, ekrany desktop + mobile).
+- [x] Utworzenie `docs/02-ARCHITECTURE.md` (architektura, schemat Prisma, endpointy, OpenAI Responses API, Docker/Proxmox).
+- [x] Utworzenie `docs/03-SECURITY.md` (mapowanie OWASP Top 10 i checklista bezpieczeństwa).
+- [x] Utworzenie `docs/04-TASKS.md` (podział na 7 etapów wdrożenia z Definition of Done).
+- [x] Utworzenie `docs/05-CONTEXT.md` (Baza Kontekstu i rejestr decyzji ADR).
+
+---
+
+## Etap 1: Setup projektu, Baza danych (Prisma + PostgreSQL) i Docker
+
+- [x] Inicjalizacja projektu Next.js (App Router, TypeScript `strict`, Tailwind CSS, ESLint).
+- [x] Instalacja zależności produkcyjnych: `@prisma/client`, `prisma`, `zod`, `bcryptjs`, `jose`, `openai`, `lucide-react`, `clsx`, `tailwind-merge`, `class-variance-authority` (+ `@types/bcryptjs`).
+- [x] Konfiguracja `next.config.ts`: `output: 'standalone'`, `poweredByHeader: false`.
+- [x] Utworzenie `src/lib/env.ts` (walidacja `DATABASE_URL`, `SESSION_SECRET` min. 32 znaki, `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, opcjonalne `REGISTRATION_ACCESS_CODE` z ostrzeżeniem gdy puste w produkcji).
+- [x] Utworzenie `prisma/schema.prisma` zgodnie z `docs/02-ARCHITECTURE.md` oraz wygenerowanie klienta Prisma i migracji początkowej.
+- [x] Utworzenie `src/lib/prisma.ts` (singleton PrismaClient) oraz `src/lib/labels.ts` (polskie etykiety enumów).
+- [x] Utworzenie endpointu `GET /api/health` sprawdzającego połączenie z bazą (`SELECT 1`).
+- [x] Utworzenie wielostopniowego `Dockerfile` (Node 22 Alpine, non-root `nextjs`), `.dockerignore`, `docker-compose.yml` (wyłącznie `app` i `db`, bez portu 5432, bez `cloudflared`) i `.env.example` (z udokumentowanym `REGISTRATION_ACCESS_CODE`).
+- [x] Utworzenie bazowych komponentów UI (`src/components/ui/*` w stylu shadcn/ui).
+
+### Definition of Done (Etap 1)
+- [x] `npx tsc --noEmit` oraz `npm run build` przechodzą bez błędów.
+- [x] `npx prisma validate` i generacja klienta Prisma kończą się sukcesem.
+- [x] Odhaczono zadania w `docs/04-TASKS.md` oraz zaktualizowano `docs/05-CONTEXT.md` (i `docs/02-ARCHITECTURE.md` przy zmianach).
+
+---
+
+## Etap 2: Bezpieczeństwo, Autoryzacja, Rodzina i Ustawienia AI
+
+- [x] Utworzenie `src/lib/security.ts` (`isSafeHttpUrl`, sanityzacja błędów, weryfikacja `Origin`/`Host`).
+- [x] Utworzenie `src/lib/rate-limit.ts` (sliding window z obsługą `CF-Connecting-IP` i `X-Forwarded-For`).
+- [x] Utworzenie `src/lib/auth.ts` (`hashPassword` bcrypt >= 12, `verifyPassword`, JWT HS256 w `jose`, ciasteczko `httpOnly` uwzględniające `X-Forwarded-Proto`, `requireSession`, `requireFamilySession`, `requireOwnerSession`).
+- [x] Utworzenie `src/middleware.ts` (nagłówki bezpieczeństwa OWASP, CSP, ochrona tras prywatnych i weryfikacja `Origin` dla metod mutujących).
+- [x] Implementacja endpointów auth: `POST /api/auth/register` (z obsługą `REGISTRATION_ACCESS_CODE` lub bezpośredniego `inviteCode` Rodziny przez `crypto.timingSafeEqual`), `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`.
+- [x] Implementacja endpointów Rodziny: `POST /api/family/create` (weryfikacja `accessCode` gdy aktywne `REGISTRATION_ACCESS_CODE`, `inviteCode` z `crypto.randomBytes`, rola `OWNER`), `POST /api/family/join` (z rate-limit, rola `MEMBER`), `GET/PATCH /api/family`, `POST /api/family/invite/rotate`, `DELETE /api/family/members/[userId]`.
+- [x] Implementacja warstwy OpenAI (`src/lib/ai/client.ts`, `src/lib/ai/models.ts`) z fabryką `getOpenAiClient(familyId)` oraz `resolveAiModel(familyId)` i filtrowaniem/sortowaniem modeli.
+- [x] Implementacja endpointów ustawień AI: `GET /api/ai/models` (`openai.models.list()` + filtr + sort `created` DESC) oraz `POST /api/ai/test`.
+- [x] Budowa ekranów UI po polsku: `/login`, `/register` (z polem kodu dostępu serwera / kodu zaproszenia Rodziny), `/onboarding` (z polem kodu dostępu przy tworzeniu Rodziny), `/family` (zarządzanie rodziną + sekcja „Ustawienia AI” z pobieraniem modeli, polem własnego ID i testem połączenia).
+
+### Definition of Done (Etap 2)
+- [ ] Pełna ścieżka rejestracji, logowania, tworzenia/dołączania do rodziny, rotacji kodu i testu połączenia AI działa bez błędów *(zaimplementowana i zweryfikowana statycznie; test runtime wymaga uruchomionej bazy PostgreSQL i klucza OpenAI)*.
+- [ ] Weryfikacja IDOR: użytkownik bez `OWNER` nie może zmieniać ustawień AI ani rotować kodu; użytkownik z rodziny A nie ma dostępu do rodziny B *(zweryfikowano w kodzie przez strażniki `requireOwnerSession` i filtrowanie `session.familyId`; test runtime po uruchomieniu DB)*.
+- [x] `npx tsc --noEmit` oraz `npm run build` przechodzą bez błędów.
+- [x] Odhaczono zadania w `docs/04-TASKS.md` oraz zaktualizowano `docs/05-CONTEXT.md`.
+
+---
+
+## Etap 3: Baza Potraw (Książka kucharska) + AI Uzupełnianie
+
+- [x] Implementacja schematów `zod` dla potraw, składników i AI enrich (`src/lib/ai/schemas.ts`).
+- [x] Implementacja API potraw: `GET /api/dishes` (szukanie po nazwie, filtr kategorii i tagów), `POST /api/dishes`, `GET/PATCH/DELETE /api/dishes/[id]` z pełnym filtrowaniem po `session.familyId`.
+- [x] Implementacja `POST /api/ai/dishes/enrich` (OpenAI Responses API + Structured Output na modelu Rodziny z `resolveAiModel`, bez zapisu automatycznego).
+- [x] Budowa ekranu `/dishes` (lista potraw, wyszukiwarka, filtry kategorii i tagów, karty z czasem, porcjami i tagami).
+- [x] Budowa formularza dodawania/edycji potrawy (`/dishes/[id]` oraz tworzenie nowej potrawy) z dynamiczną listą ustrukturyzowanych składników (ilość, jednostka, kategoria zakupowa), tagami i walidowanym `sourceUrl` (`rel="noopener noreferrer"`).
+- [x] Integracja przycisku **„Uzupełnij składniki i przepis”** z oknem podglądu propozycji AI przed zastosowaniem/zapisem.
+
+### Definition of Done (Etap 3)
+- [ ] Pełny CRUD potraw ze składnikami i walidacją URL działa end-to-end z izolacją po `familyId` *(zaimplementowane i zweryfikowane statycznie; test runtime wymaga uruchomionej bazy PostgreSQL)*.
+- [ ] Funkcja AI „Uzupełnij składniki i przepis” generuje ustrukturyzowane dane i pozwala na podgląd przed zapisem *(zaimplementowane i zweryfikowane statycznie; test runtime wymaga klucza OpenAI)*.
+- [x] `npx tsc --noEmit` oraz `npm run build` przechodzą bez błędów.
+- [x] Odhaczono zadania w `docs/04-TASKS.md` oraz zaktualizowano `docs/05-CONTEXT.md`.
+
+---
+
+## Etap 4: Generator Pomysłów AI („Nie wiem co ugotować”)
+
+- [x] Implementacja `src/lib/ai/links.ts` (deterministyczne linki wyszukiwania Google, Kwestia Smaku, AniaGotuje z `encodeURIComponent`).
+- [x] Rozszerzenie `src/lib/ai/schemas.ts` o schemat wejścia (tryby `INGREDIENTS` i `TASTE_DISCOVERY` z enumami `difficulty`, `cookingMethod`, `mealType`, `useFamilyTasteProfile`, `excludeTitles` max 30) oraz schemat wyjścia 5 propozycji (z opcjonalnym `matchReason`).
+- [x] Implementacja `POST /api/ai/ideas`:
+  - obsługa trybu 1 (`INGREDIENTS`: kuchnia, diety, typ posiłku, maks. czas, składniki w lodówce),
+  - obsługa trybu 2 (`TASTE_DISCOVERY` – „Zaproponuj coś, co mi posmakuje”: poziom skomplikowania, czas, sposób przyrządzania, typ potrawy, kuchnia/diety),
+  - obsługa opcji „Bazuj na moich smakach” (`useFamilyTasteProfile`: pobieranie maks. 80 potraw Rodziny po `session.familyId`, unikanie duplikatów z bazy, zwracanie `matchReason`),
+  - obsługa wykluczeń `excludeTitles` dla akcji „Wyszukaj inne”,
+  - obsługa przełącznika `useWebSearch` (`tools: [{ type: 'web_search_preview' }]`) z bezpiecznym fallbackiem gdy model nie wspiera narzędzia,
+  - walidacja `isSafeHttpUrl` wszystkich linków z `web_search_preview` oraz doklejenie linków deterministycznych.
+- [x] Budowa ekranu `/ideas` (przełącznik trybu „Mam składniki / ochotę” vs „Zaproponuj coś, co mi posmakuje”, panel filtrów z opcją „Bazuj na moich smakach” i domyślnie wyłączonym Web Search, banner informacyjny przy fallbacku).
+- [x] Karty 5 propozycji ze składnikami, skróconym przepisem, opcjonalnym uzasadnieniem dopasowania smaków, linkami hybrydowymi (`rel="noopener noreferrer"`), akcjami **„Zapisz do bazy potraw”** / **„Dodaj do kalendarza”** oraz przyciskiem **„Wyszukaj inne”** (kolejne 5 unikalnych pomysłów).
+
+### Definition of Done (Etap 4)
+- [ ] Oba tryby generatora (`INGREDIENTS` oraz `TASTE_DISCOVERY` z poziomem skomplikowania, czasem, sposobem przyrządzania, typem potrawy i opcją „Bazuj na moich smakach”) zwracają 5 propozycji po polsku z pewnymi linkami wyszukiwania oraz opcjonalnym Web Search i fallbackiem *(zaimplementowane i zweryfikowane statycznie; test runtime wymaga klucza OpenAI)*.
+- [ ] Przycisk „Wyszukaj inne” generuje kolejne 5 niepowtarzających się propozycji z poszanowaniem `excludeTitles` *(zaimplementowane w API i UI; test runtime wymaga klucza OpenAI)*.
+- [ ] Akcje „Zapisz do bazy potraw” oraz „Dodaj do kalendarza” poprawnie zapisują rekordy w bazie Rodziny *(zaimplementowane przez `/api/dishes` i `/api/meal-plans`; test runtime wymaga uruchomionej bazy PostgreSQL)*.
+- [x] `npx tsc --noEmit` oraz `npm run build` przechodzą bez błędów.
+- [x] Odhaczono zadania w `docs/04-TASKS.md` oraz zaktualizowano `docs/05-CONTEXT.md`.
+
+---
+
+## Etap 5: Planer Posiłków (Kalendarz) + Automatyczny Planer Tygodniowy AI
+
+- [x] Implementacja API kalendarza: `GET/POST /api/meal-plans`, `PATCH/DELETE /api/meal-plans/[id]`, `POST /api/meal-plans/copy` (kopiowanie na kolejny dzień z obsługą `isLeftover`).
+- [x] Implementacja `POST /api/ai/meal-plan`:
+  - pobranie kompaktowej listy potraw Rodziny (`id`, `name`, `category`, `tags`, `defaultServings`, `prepTimeMinutes`, `lastUsedDate`),
+  - wywołanie Responses API (Structured Output) z obsługą konfiguracji (zakres dni, wybrane sloty, `DB_ONLY` / `MIXED` / `AI_ONLY`, kuchnia/dieta, reguły: gotowanie na 2 dni, piątek bezmięsny/rybny, unikanie dań z ostatnich 14 dni, uwagi),
+  - walidacja istnienia zwróconych `dishId` w bazie tej Rodziny.
+- [x] Implementacja `POST /api/meal-plans/commit-draft` (transakcyjne zapisanie opcjonalnych nowych potraw AI oraz wpisów `MealPlanEntry`).
+- [x] Budowa ekranu `/plan`:
+  - na desktopie siatka 7-dniowa (Pon–Nd) z nawigacją po tygodniach,
+  - na mobile poziomy selektor 7 dni + widok dzienny,
+  - elastyczne sloty, szybka zmiana liczby porcji, akcja „Kopiuj na następny dzień (na 2 dni)”, odznaka `Dzień 2 (z wczoraj)` dla `isLeftover`.
+- [x] Budowa modalu/kreatora **„Zaplanuj automatycznie z AI”** + okna podglądu **Draft** (oznaczenia `Z bazy` vs `Nowość AI`, ręczna podmiana/usunięcie slotu, opcja zapisania nowości w bazie, przycisk „Zatwierdź i wpisz do kalendarza”).
+
+### Definition of Done (Etap 5)
+- [ ] Widok tygodniowy (desktop) i dzienny (mobile), elastyczne sloty, zmiana porcji oraz kopiowanie na 2 dni z `isLeftover` działają poprawnie *(zaimplementowane i zweryfikowane statycznie; test runtime wymaga uruchomionej bazy PostgreSQL)*.
+- [ ] Auto-Planer AI generuje Draft, pozwala go edytować i zapisuje plan w jednej transakcji bez naruszenia izolacji Rodziny *(zaimplementowane i zweryfikowane statycznie; test runtime wymaga bazy PostgreSQL i klucza OpenAI)*.
+- [x] `npx tsc --noEmit` oraz `npm run build` przechodzą bez błędów.
+- [x] Odhaczono zadania w `docs/04-TASKS.md` oraz zaktualizowano `docs/05-CONTEXT.md`.
+
+---
+
+## Etap 6: Inteligentna Lista Zakupów
+
+- [x] Implementacja `src/lib/shopping-aggregator.ts` (skalowanie po porcjach, pomijanie `isLeftover === true`, normalizacja nazw, sumowanie jednostek, automatyczna konwersja `g`→`kg` i `ml`→`l` od 1000).
+- [x] Dodanie testów jednostkowych dla `shopping-aggregator.ts` (np. Node `node --test` lub dedykowany skrypt weryfikacyjny).
+- [x] Implementacja API list zakupów: `GET/POST /api/shopping-lists`, `GET/DELETE /api/shopping-lists/[id]`, `POST /api/shopping-lists/[id]/items`, `PATCH/DELETE /api/shopping-lists/[id]/items/[itemId]`.
+- [x] Budowa ekranu `/shopping`:
+  - generator listy na 3 dni, 7 dni lub własny zakres dat,
+  - grupowanie pozycji po działach sklepowych,
+  - formularz ręcznego dopisywania produktów spoza planu,
+  - **„Tryb Sklepu”** z dużymi checkboxami dotykowymi oraz synchronizacją stanu z bazą dla całej Rodziny (polling + odświeżanie przy powrocie focusu).
+
+### Definition of Done (Etap 6)
+- [x] Agregacja poprawnie skaluje składniki, pomija `isLeftover`, sumuje zgodne jednostki i przelicza `g->kg` oraz `ml->l`.
+- [ ] Tryb Sklepu i ręczne pozycje synchronizują się z bazą danych dla całej Rodziny *(zaimplementowane i zweryfikowane statycznie; test runtime wymaga uruchomionej bazy PostgreSQL)*.
+- [x] `npx tsc --noEmit` oraz `npm run build` przechodzą bez błędów.
+- [x] Odhaczono zadania w `docs/04-TASKS.md` oraz zaktualizowano `docs/05-CONTEXT.md`.
+
+---
+
+## Etap 7: RWD, PWA, Audyt Bezpieczeństwa OWASP i README wdrożeniowe
+
+- [x] Dopracowanie wspólnego layoutu nawigacji: sidebar na desktopie + dolny pasek nawigacji na mobile (`Plan`, `Potrawy`, `Pomysły AI`, `Zakupy`, `Rodzina`) z obsługą `safe-area-inset-bottom`.
+- [x] Konfiguracja PWA: `public/manifest.json`, wygenerowane ikony `192x192`, `512x512`, `apple-touch-icon.png` oraz meta tagi PWA w `src/app/layout.tsx`.
+- [x] Pełny audyt bezpieczeństwa według checklisty z `docs/03-SECURITY.md` (weryfikacja IDOR, nagłówków CSP/HTTP, rate-limitingu, walidacji URL, braku sekretów w logach, uruchomienie `npm audit --omit=dev`).
+- [x] Weryfikacja konfiguracji `Dockerfile` i `docker-compose.yml` (non-root user `nextjs`, brak otwartego portu 5432, brak kontenera `cloudflared`; *uwaga: na maszynie roboczej brak `docker` CLI, budowanie obrazu `docker compose up -d --build` do wykonania na docelowym hoście Proxmox*).
+- [x] Utworzenie `README.md` po polsku z instrukcją uruchomienia lokalnego oraz wdrożenia na Proxmoxie za zewnętrznym tunelem Cloudflare.
+
+### Definition of Done (Etap 7)
+- [x] Wszystkie pozycje checklisty w `docs/03-SECURITY.md` odhaczone i zweryfikowane.
+- [x] `npx tsc --noEmit` oraz `npm run build` przechodzą bez błędów.
+- [x] Dokumentacja (`docs/04-TASKS.md`, `docs/05-CONTEXT.md`, `docs/02-ARCHITECTURE.md`) w pełni odzwierciedla stan finalny aplikacji.

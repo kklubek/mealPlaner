@@ -1,0 +1,110 @@
+# 05-CONTEXT: Baza Kontekstu Projektu (Living Document)
+
+> **Przeznaczenie:** Ten plik jest głównym źródłem prawdy o aktualnym stanie projektu **Planer Posiłków**, podjętych decyzjach architektonicznych (ADR) oraz zasadach bezpiecznego rozwoju kodu w obecnej i przyszłych sesjach.
+
+---
+
+## 1. Cel projektu i najważniejsze zasady
+
+- **Nazwa:** Planer Posiłków
+- **Cel:** Bezpieczna, darmowa (open-source), samohostowana aplikacja webowa (RWD + PWA) w 100% po polsku, umożliwiająca rodzinie wspólne zarządzanie bazą potraw, planowanie posiłków (ręczne i przez AI), generowanie pomysłów kulinarnych oraz tworzenie inteligentnej listy zakupów.
+- **Zasady nadrzędne (`AGENTS.md`):**
+  1. UI, komunikaty błędów i dokumentacja w `docs/` – **wyłącznie po polsku**. Kod, nazwy zmiennych, schemat Prisma i komentarze techniczne – **po angielsku**.
+  2. TypeScript w trybie `strict`, zakaz `any`.
+  3. Zero wpisywania modeli AI na sztywno – model pochodzi zawsze z `Family.aiModel` z fallbackiem do `OPENAI_DEFAULT_MODEL`. Wyłącznie **OpenAI Responses API** + walidacja `zod`.
+  4. Brak kontenera `cloudflared` i brak wystawiania portu `5432` bazy PostgreSQL na hosta.
+  5. Każde API/Server Action weryfikuje sesję na serwerze i filtruje zapytania Prisma po `session.familyId`.
+
+---
+
+## 2. Aktualny status projektu
+
+- **Bieżąca faza:** **Wersja v1 ukończona (Etapy 1–7 zrealizowane)**.
+- **Kod aplikacji:** Wszystkie zaplanowane moduły wersji v1 zostały zaimplementowane: autoryzacja i wielorodzinny model z `REGISTRATION_ACCESS_CODE`, ustawienia AI (dynamiczny model z `openai.models.list()` i test Responses API), książka kucharska z uzupełnianiem AI, Generator Pomysłów AI (`INGREDIENTS` + `TASTE_DISCOVERY` z profilem smaków Rodziny, „Wyszukaj inne” i opcjonalnym `web_search_preview`), Planer Posiłków + Auto-Planer AI Draft, Inteligentna Lista Zakupów z Trybem Sklepu, konfiguracja PWA z ikonami oraz `README.md`. Audyt OWASP potwierdził brak `dangerouslySetInnerHTML`, `$queryRawUnsafe`, brak otwartego portu `5432`, użytkownika non-root `nextjs` oraz `0` luk krytycznych w `npm audit --omit=dev`.
+
+### Tabela postępu etapów
+
+| Etap | Nazwa | Status |
+| --- | --- | --- |
+| Faza 0 | Dokumentacja i Baza Kontekstu (`docs/`) | Ukończona |
+| Etap 1 | Setup projektu, Baza danych (Prisma + PostgreSQL) i Docker | Ukończony |
+| Etap 2 | Bezpieczeństwo, Autoryzacja, Rodzina i Ustawienia AI | Ukończony |
+| Etap 3 | Baza Potraw (Książka kucharska) + AI Uzupełnianie | Ukończony |
+| Etap 4 | Generator Pomysłów AI („Nie wiem co ugotować”) | Ukończony |
+| Etap 5 | Planer Posiłków (Kalendarz) + Auto-Planer Tygodniowy AI | Ukończony |
+| Etap 6 | Inteligentna Lista Zakupów | Ukończony |
+| Etap 7 | RWD, PWA, Audyt Bezpieczeństwa OWASP i README | Ukończony |
+
+---
+
+## 3. Rejestr Decyzji Architektonicznych (ADR)
+
+### ADR-001: Next.js App Router (`output: 'standalone'`) + PostgreSQL + Prisma
+- **Decyzja:** Zastosowanie Next.js App Router z TypeScript `strict`, `output: 'standalone'`, Tailwind CSS + komponenty w stylu shadcn/ui + `lucide-react` oraz PostgreSQL 16 z Prisma ORM.
+- **Uzasadnienie:** Jeden spójny stos full-stack o minimalnych wymaganiach zasobowych na kontenerze/VM Proxmox, pełne bezpieczeństwo typów oraz deterministyczne migracje schematu.
+
+### ADR-002: Lokalna autoryzacja (`bcryptjs` + `jose` HS256) za zewnętrznym Cloudflare Tunnel
+- **Decyzja:** Hasła haszowane `bcryptjs` (koszt >= 12), sesja jako podpisany JWT (HS256, `jose`) w ciasteczku `httpOnly`, `sameSite: 'lax'`. Obsługa flagi `Secure` z uwzględnieniem `X-Forwarded-Proto: https`.
+- **Uzasadnienie:** Brak zewnętrznych dostawców auth (zero kosztów, pełna prywatność domowa) oraz poprawne działanie za reverse proxy `cloudflared` kończącym TLS.
+
+### ADR-003: Model wielodostępności `Family` z rolami `OWNER` i `MEMBER`
+- **Decyzja:** Współdzielenie potraw, kalendarza i list zakupów na poziomie rekordu `Family`. Twórca Rodziny otrzymuje rolę `OWNER` (zarządza kodem zaproszenia, członkami i ustawieniami AI), a osoby dołączające przez `inviteCode` otrzymują rolę `MEMBER` (pełne korzystanie z posiłków/planu/zakupów, brak modyfikacji ustawień AI i rotacji kodu).
+- **Uzasadnienie:** Zabezpiecza płatną konfigurację modelu AI oraz dostęp do Rodziny przed przypadkową zmianą przez pozostałych domowników, przy jednoczesnym pełnym dostępie do codziennych funkcji dla wszystkich członków.
+
+### ADR-004: Dynamiczny wybór modelu AI i OpenAI Responses API
+- **Decyzja:** Model AI nie jest wpisany na sztywno. Funkcja `resolveAiModel(familyId)` pobiera `Family.aiModel`, a przy jego braku używa `OPENAI_DEFAULT_MODEL`. Lista modeli pobierana jest na żądanie przez `openai.models.list()` z odfiltrowaniem modeli nietekstowych i sortowaniem malejącym po `created`. Wszystkie zapytania używają `openai.responses.create` ze Structured Outputs (`zod`).
+- **Uzasadnienie:** Odporność na wycofywanie lub zmiany nazw modeli OpenAI bez konieczności przebudowywania aplikacji.
+
+### ADR-005: Hybrydowe linki do przepisów i bezpieczny fallback `web_search`
+- **Decyzja:** Generator pomysłów AI zawsze generuje w kodzie deterministyczne linki wyszukiwania (Google, Kwestia Smaku, AniaGotuje przez `encodeURIComponent`). Gdy użytkownik włączy przełącznik `Web Search`, przekazywane jest narzędzie `web_search` w Responses API; przy błędzie nieobsługiwanego narzędzia backend automatycznie powtarza zapytanie bez `web_search` i informuje UI.
+- **Uzasadnienie:** Gwarantuje użyteczne linki do przepisów nawet wtedy, gdy użytkownik wybierze model nieobsługujący `web_search`.
+
+### ADR-006: Flaga `isLeftover` dla gotowania na 2 dni
+- **Decyzja:** Model `MealPlanEntry` posiada pole logiczne `isLeftover` (domyślnie `false`). Przy kopiowaniu posiłku na kolejny dzień (lub przy planowaniu zupy/dania jednogarnkowego na 2 dni przez Auto-Planer AI) wpis drugiego dnia otrzymuje `isLeftover = true`. Generator listy zakupów pomija wpisy z `isLeftover = true`.
+- **Uzasadnienie:** Zapobiega podwójnemu doliczaniu tych samych składników na listę zakupów, gdy rodzina gotuje jeden garnek zupy lub gulaszu na dwa dni.
+
+### ADR-007: Minimalna topologia Dockera (wyłącznie `app` + `db`)
+- **Decyzja:** `docker-compose.yml` zawiera wyłącznie usługi `app` (kontener Node Alpine non-root, port `${APP_PORT:-3000}:3000`) oraz `db` (PostgreSQL z wolumenem, bez wystawiania portu 5432 na hosta). Brak kontenera `cloudflared`.
+- **Uzasadnienie:** Tunel Cloudflare działa już zewnętrznie w sieci LAN użytkownika; zamknięty port DB ogranicza powierzchnię ataku.
+
+### ADR-008: Rate-limiting za Cloudflare (`CF-Connecting-IP`) i zakaz SSRF
+- **Decyzja:** Rate-limiter rozpoznaje IP klienta z `CF-Connecting-IP` (z fallbackiem do `X-Forwarded-For`) dla tras logowania, rejestracji, dołączania kodem oraz endpointów AI. Backend nigdy nie pobiera adresów URL podanych przez użytkownika (`sourceUrl` jest jedynie walidowane pod kątem `http://`/`https://` i renderowane w UI z `rel="noopener noreferrer"`).
+- **Uzasadnienie:** Zapobiega nadużyciom z jednego adresu za proxy oraz całkowicie eliminuje ryzyko SSRF przy zewnętrznych linkach.
+
+### ADR-009: Wiele rodzin na zaproszenie serwera (`REGISTRATION_ACCESS_CODE`)
+- **Decyzja:** Aplikacja obsługuje wiele odizolowanych Rodzin, ale w trybie chronionym przez opcjonalną zmienną środowiskową `REGISTRATION_ACCESS_CODE` (zalecaną na produkcji). Gdy jest ustawiona, rejestracja wymaga podania albo kodu dostępu serwera (`accessCode` – weryfikowanego przez `crypto.timingSafeEqual`), albo poprawnego `inviteCode` istniejącej Rodziny (dla zapraszanych domowników). Tworzenie nowej Rodziny w `/api/family/create` również wymaga `accessCode`.
+- **Uzasadnienie:** Chroni serwerowy klucz `OPENAI_API_KEY` przed nieautoryzowanym zakładaniem kont i nowych Rodzin z internetu przez Cloudflare Tunnel, nie utrudniając zapraszania domowników do istniejących Rodzin.
+
+### ADR-010: Fabryka `getOpenAiClient(familyId)` pod przyszły `OPENAI_API_KEY` per Rodzina
+- **Decyzja:** Wszystkie endpointy AI uzyskują klienta OpenAI przez funkcję `getOpenAiClient(familyId)` w `src/lib/ai/client.ts`. W wersji v1 zwraca ona klienta skonfigurowanego serwerowym `process.env.OPENAI_API_KEY`.
+- **Uzasadnienie:** Umożliwi w przyszłości bezinwazyjne dodanie indywidualnych, zaszyfrowanych (AES-256-GCM) kluczy OpenAI per Rodzina bez modyfikacji logiki endpointów AI.
+
+### ADR-011: Tryb „Zaproponuj coś, co mi posmakuje” z opcjonalnym profilem smaków Rodziny i „Wyszukaj inne”
+- **Decyzja:** Generator Pomysłów AI (`/ideas`, `POST /api/ai/ideas`) wspiera dwa tryby: `INGREDIENTS` (składniki w lodówce / na co mam ochotę) oraz `TASTE_DISCOVERY` (poziom skomplikowania, czas, sposób przyrządzania, typ potrawy, opcjonalne kuchnia/dieta). W trybie `TASTE_DISCOVERY` dostępna jest opcja „Bazuj na moich smakach” (pobierająca maks. 80 potraw Rodziny po `session.familyId` do `input` i sugerująca nowe dania z polem `matchReason`). Pod 5 propozycjami dostępna jest akcja „Wyszukaj inne” przekazująca listę `excludeTitles` (maks. 30 tytułów).
+- **Uzasadnienie:** Pozwala korzystać z generatora także wtedy, gdy użytkownik szuka czystej inspiracji bez składników w lodówce, wykorzystuje zbudowaną domową książkę kucharską jako profil gustu i ułatwia szybkie losowanie kolejnych propozycji.
+
+---
+
+## 4. Instrukcja operacyjna dla przyszłych sesji AI
+
+1. **Na starcie każdej sesji** obowiązkowo przeczytaj:
+   - `docs/05-CONTEXT.md` (ten plik),
+   - `docs/02-ARCHITECTURE.md`,
+   - `docs/03-SECURITY.md`,
+   - `docs/04-TASKS.md`.
+2. **Realizuj po jednym etapie na raz** z `docs/04-TASKS.md`.
+3. **Po zakończeniu etapu lub istotnej zmiany:**
+   - uruchom `npx tsc --noEmit` oraz `npm run build` i napraw wszystkie błędy,
+   - odhacz wykonane pozycje (`- [x]`) w `docs/04-TASKS.md`,
+   - zaktualizuj status i ewentualne nowe ADR w `docs/05-CONTEXT.md`,
+   - zaktualizuj `docs/02-ARCHITECTURE.md`, jeśli zmienił się schemat `schema.prisma`, endpointy API lub konfiguracja Dockera.
+4. **Nigdy nie omijaj zasad OWASP** z `docs/03-SECURITY.md` ani reguł z `AGENTS.md`.
+
+---
+
+## 5. Punkty do potwierdzenia przed Etapem 1
+
+Przed rozpoczęciem kodowania w Etapie 1 prosimy o potwierdzenie (lub ewentualną korektę):
+1. **Podział ról `OWNER` / `MEMBER` (ADR-003):** Założyciel Rodziny (`OWNER`) zarządza kodem zaproszenia, członkami i ustawieniami AI, a pozostali domownicy (`MEMBER`) mają pełny dostęp do potraw, kalendarza, generatora AI, auto-planera i zakupów.
+2. **Obsługa gotowania na 2 dni przez flagę `isLeftover` (ADR-006):** Skopiowanie posiłku na kolejny dzień domyślnie oznacza dzień 2 jako `isLeftover = true`, aby lista zakupów nie podwajała składników.
+3. **Wiele rodzin na zaproszenie serwera (ADR-009) oraz gotowość na klucz OpenAI per Rodzina (ADR-010):** Potwierdzone przez użytkownika; po akceptacji przechodzimy do Etapu 1.
