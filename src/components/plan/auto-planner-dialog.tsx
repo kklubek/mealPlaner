@@ -5,6 +5,7 @@ import type { MealSlot } from "@prisma/client";
 import {
   ArrowLeft,
   Check,
+  Clock,
   Minus,
   Plus,
   Sparkles,
@@ -34,15 +35,25 @@ import type {
   DraftEntryDto,
 } from "@/components/plan/types";
 
+export type AutoPlanBackgroundStatus = {
+  state: "PENDING" | "COMPLETED" | "FAILED";
+  error?: string;
+} | null;
+
 interface AutoPlannerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultStartDate: string;
   dishes: DishOptionDto[];
   onCommitted: (summaryMessage: string) => void;
+  onBackgroundStatusChange?: (status: AutoPlanBackgroundStatus) => void;
 }
 
 type PlanSourceMode = "DB_ONLY" | "MIXED" | "AI_ONLY";
+
+const ACTIVE_JOB_STORAGE_KEY = "planer-posilkow:ai-meal-plan-job-id";
+const POLL_INTERVAL_MS = 2500;
+const MAX_VISIBLE_POLL_ERRORS = 8;
 
 const SOURCE_OPTIONS: Array<{
   value: PlanSourceMode;
@@ -66,13 +77,61 @@ const SOURCE_OPTIONS: Array<{
   },
 ];
 
-interface ApiDraftResponse {
-  draft?: {
-    planSummary: string;
-    entries: Array<Omit<DraftEntryDto, "draftKey">>;
-  };
-  model?: string;
+interface DraftPayloadDto {
+  planSummary: string;
+  entries: Array<Omit<DraftEntryDto, "draftKey">>;
+}
+
+interface ApiStartJobResponse {
+  jobId?: string;
+  activeJobId?: string;
+  status?: "PENDING";
+  model?: string | null;
+  createdAt?: string;
   error?: string;
+}
+
+interface ApiActiveJobResponse {
+  activeJob?: {
+    jobId: string;
+    status: "PENDING";
+    model: string | null;
+    createdAt: string;
+  } | null;
+}
+
+interface ApiJobStatusResponse {
+  jobId?: string;
+  status?: "PENDING" | "COMPLETED" | "FAILED";
+  model?: string | null;
+  createdAt?: string;
+  draft?: DraftPayloadDto;
+  error?: string;
+}
+
+function readStoredJobId(): string | null {
+  try {
+    const raw = window.sessionStorage.getItem(ACTIVE_JOB_STORAGE_KEY);
+    return raw && raw.trim().length > 0 ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredJobId(jobId: string): void {
+  try {
+    window.sessionStorage.setItem(ACTIVE_JOB_STORAGE_KEY, jobId);
+  } catch {
+    // Ignore storage access errors in restricted browsing modes
+  }
+}
+
+function clearStoredJobId(): void {
+  try {
+    window.sessionStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors in restricted browsing modes
+  }
 }
 
 export function AutoPlannerDialog({
@@ -81,6 +140,7 @@ export function AutoPlannerDialog({
   defaultStartDate,
   dishes,
   onCommitted,
+  onBackgroundStatusChange,
 }: AutoPlannerDialogProps) {
   const [step, setStep] = React.useState<"config" | "draft">("config");
 
@@ -102,6 +162,10 @@ export function AutoPlannerDialog({
   const [notes, setNotes] = React.useState("");
 
   const [isGenerating, setIsGenerating] = React.useState(false);
+  const [activeJobId, setActiveJobId] = React.useState<string | null>(null);
+  const [jobStartedAtMs, setJobStartedAtMs] = React.useState<number | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = React.useState(0);
+
   const [isCommitting, setIsCommitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -113,13 +177,308 @@ export function AutoPlannerDialog({
     React.useState(false);
   const [overwriteExistingSlots, setOverwriteExistingSlots] = React.useState(false);
 
+  const onBackgroundStatusChangeRef = React.useRef(onBackgroundStatusChange);
   React.useEffect(() => {
-    if (open) {
-      setStartDate(defaultStartDate);
+    onBackgroundStatusChangeRef.current = onBackgroundStatusChange;
+  }, [onBackgroundStatusChange]);
+
+  const applyCompletedDraft = React.useCallback(
+    (draft: DraftPayloadDto, model: string | null | undefined) => {
+      setPlanSummary(draft.planSummary);
+      setUsedModel(model ?? null);
+      setDraftEntries(
+        draft.entries.map((item, idx) => ({
+          ...item,
+          draftKey: `${item.date}-${item.slot}-${idx}`,
+        })),
+      );
+      setExpandNewDishInstructions(false);
+      setStep("draft");
       setError(null);
+      setIsGenerating(false);
+      setActiveJobId(null);
+      setJobStartedAtMs(null);
+      onBackgroundStatusChangeRef.current?.({ state: "COMPLETED" });
+    },
+    [],
+  );
+
+  // Sync defaultStartDate only when idle on config step
+  React.useEffect(() => {
+    if (open && !isGenerating && !activeJobId && step === "config") {
+      setStartDate(defaultStartDate);
       setExpandNewDishInstructions(false);
     }
-  }, [open, defaultStartDate]);
+  }, [open, defaultStartDate, isGenerating, activeJobId, step]);
+
+  // Restore stored or active family background job on mount
+  React.useEffect(() => {
+    let cancelled = false;
+
+    async function restoreJob() {
+      const storedJobId = readStoredJobId();
+      if (storedJobId) {
+        setActiveJobId(storedJobId);
+        setJobStartedAtMs(Date.now());
+        setElapsedSeconds(0);
+        setIsGenerating(true);
+        return;
+      }
+
+      try {
+        const response = await fetch("/api/ai/meal-plan", {
+          method: "GET",
+          cache: "no-store",
+        });
+        if (!response.ok || cancelled) {
+          return;
+        }
+        const data = (await response.json().catch(() => null)) as
+          | ApiActiveJobResponse
+          | null;
+        if (cancelled || !data?.activeJob?.jobId) {
+          return;
+        }
+
+        const startedMs = Date.parse(data.activeJob.createdAt);
+        writeStoredJobId(data.activeJob.jobId);
+        setActiveJobId(data.activeJob.jobId);
+        setJobStartedAtMs(Number.isFinite(startedMs) ? startedMs : Date.now());
+        setElapsedSeconds(
+          Number.isFinite(startedMs)
+            ? Math.max(0, Math.floor((Date.now() - startedMs) / 1000))
+            : 0,
+        );
+        setIsGenerating(true);
+        onBackgroundStatusChangeRef.current?.({ state: "PENDING" });
+      } catch {
+        // Silent recovery failure on initial mount
+      }
+    }
+
+    void restoreJob();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Resilient polling loop for active background job (runs even when dialog is closed)
+  React.useEffect(() => {
+    if (!activeJobId) {
+      return;
+    }
+
+    const currentJobId = activeJobId;
+    let cancelled = false;
+    let timeoutId: number | null = null;
+    let inFlight = false;
+    let consecutiveVisibleErrors = 0;
+
+    function clearScheduledPoll() {
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+    }
+
+    function scheduleNextPoll() {
+      clearScheduledPoll();
+      if (!cancelled) {
+        timeoutId = window.setTimeout(() => {
+          void pollOnce();
+        }, POLL_INTERVAL_MS);
+      }
+    }
+
+    async function pollOnce() {
+      if (cancelled || inFlight) {
+        return;
+      }
+
+      inFlight = true;
+      clearScheduledPoll();
+
+      try {
+        const response = await fetch(
+          `/api/ai/meal-plan/${encodeURIComponent(currentJobId)}`,
+          {
+            method: "GET",
+            cache: "no-store",
+          },
+        );
+        if (cancelled) {
+          return;
+        }
+
+        if (response.status === 404) {
+          clearStoredJobId();
+          setActiveJobId(null);
+          setJobStartedAtMs(null);
+          setIsGenerating(false);
+          onBackgroundStatusChangeRef.current?.(null);
+          return;
+        }
+
+        if (response.status === 401 || response.status === 403) {
+          const authMsg =
+            "Sesja wygasła lub brak uprawnień. Odśwież stronę i zaloguj się ponownie.";
+          clearStoredJobId();
+          setActiveJobId(null);
+          setJobStartedAtMs(null);
+          setIsGenerating(false);
+          setError(authMsg);
+          onBackgroundStatusChangeRef.current?.({ state: "FAILED", error: authMsg });
+          return;
+        }
+
+        const data = (await response.json().catch(() => null)) as
+          | ApiJobStatusResponse
+          | null;
+
+        if (!response.ok || !data?.status) {
+          throw new Error("Invalid status response");
+        }
+
+        consecutiveVisibleErrors = 0;
+
+        if (data.status === "PENDING") {
+          if (data.createdAt) {
+            const parsedStart = Date.parse(data.createdAt);
+            if (Number.isFinite(parsedStart)) {
+              setJobStartedAtMs(parsedStart);
+            }
+          }
+          setIsGenerating(true);
+          onBackgroundStatusChangeRef.current?.({ state: "PENDING" });
+          scheduleNextPoll();
+          return;
+        }
+
+        if (data.status === "COMPLETED" && data.draft) {
+          applyCompletedDraft(data.draft, data.model);
+          return;
+        }
+
+        const errMsg =
+          data.error ?? "Nie udało się wygenerować planu tygodniowego.";
+        clearStoredJobId();
+        setActiveJobId(null);
+        setJobStartedAtMs(null);
+        setIsGenerating(false);
+        setError(errMsg);
+        onBackgroundStatusChangeRef.current?.({ state: "FAILED", error: errMsg });
+      } catch {
+        if (cancelled) {
+          return;
+        }
+
+        const isHiddenOrOffline =
+          document.visibilityState === "hidden" ||
+          (typeof navigator !== "undefined" && navigator.onLine === false);
+
+        if (!isHiddenOrOffline) {
+          consecutiveVisibleErrors += 1;
+        }
+
+        if (consecutiveVisibleErrors >= MAX_VISIBLE_POLL_ERRORS) {
+          const errMsg =
+            "Błąd połączenia z serwerem podczas generowania planu.";
+          setActiveJobId(null);
+          setJobStartedAtMs(null);
+          setIsGenerating(false);
+          setError(errMsg);
+          onBackgroundStatusChangeRef.current?.({ state: "FAILED", error: errMsg });
+          return;
+        }
+
+        scheduleNextPoll();
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    function handleImmediatePoll() {
+      if (cancelled) {
+        return;
+      }
+      consecutiveVisibleErrors = 0;
+      void pollOnce();
+    }
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === "visible") {
+        handleImmediatePoll();
+      }
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", handleImmediatePoll);
+    window.addEventListener("online", handleImmediatePoll);
+
+    void pollOnce();
+
+    return () => {
+      cancelled = true;
+      clearScheduledPoll();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", handleImmediatePoll);
+      window.removeEventListener("online", handleImmediatePoll);
+    };
+  }, [activeJobId, applyCompletedDraft]);
+
+  // Live elapsed time counter while generating
+  React.useEffect(() => {
+    if (!isGenerating || jobStartedAtMs === null) {
+      return;
+    }
+
+    const updateElapsed = () => {
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - jobStartedAtMs) / 1000)));
+    };
+
+    updateElapsed();
+    const intervalId = window.setInterval(updateElapsed, 1000);
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [isGenerating, jobStartedAtMs]);
+
+  // Progressive-enhancement Screen Wake Lock while modal is open and generating
+  React.useEffect(() => {
+    if (!open || !isGenerating) {
+      return;
+    }
+
+    if (typeof navigator === "undefined" || !("wakeLock" in navigator)) {
+      return;
+    }
+
+    let cancelled = false;
+    let sentinel: WakeLockSentinel | null = null;
+
+    navigator.wakeLock
+      .request("screen")
+      .then((acquired) => {
+        if (cancelled) {
+          if (!acquired.released) {
+            void acquired.release().catch(() => undefined);
+          }
+          return;
+        }
+        sentinel = acquired;
+      })
+      .catch(() => {
+        // Ignore wake lock rejection (battery saver, unsupported browser, etc.)
+      });
+
+    return () => {
+      cancelled = true;
+      if (sentinel && !sentinel.released) {
+        void sentinel.release().catch(() => undefined);
+      }
+    };
+  }, [open, isGenerating]);
 
   function toggleSlot(slot: MealSlot) {
     setSelectedSlots((prev) => {
@@ -155,6 +514,10 @@ export function AutoPlannerDialog({
     const parsedServings = Number.parseInt(defaultServings, 10);
 
     setIsGenerating(true);
+    setJobStartedAtMs(Date.now());
+    setElapsedSeconds(0);
+    onBackgroundStatusChangeRef.current?.({ state: "PENDING" });
+
     try {
       const response = await fetch("/api/ai/meal-plan", {
         method: "POST",
@@ -174,26 +537,36 @@ export function AutoPlannerDialog({
         }),
       });
 
-      const data = (await response.json()) as ApiDraftResponse;
-      if (!response.ok || !data.draft) {
-        setError(data.error ?? "Nie udało się wygenerować planu tygodniowego.");
+      const data = (await response.json().catch(() => null)) as
+        | ApiStartJobResponse
+        | null;
+
+      if (response.status === 202 && data?.jobId) {
+        const startedMs = data.createdAt ? Date.parse(data.createdAt) : Date.now();
+        writeStoredJobId(data.jobId);
+        setActiveJobId(data.jobId);
+        setJobStartedAtMs(Number.isFinite(startedMs) ? startedMs : Date.now());
         return;
       }
 
-      setPlanSummary(data.draft.planSummary);
-      setUsedModel(data.model ?? null);
-      setDraftEntries(
-        data.draft.entries.map((item, idx) => ({
-          ...item,
-          draftKey: `${item.date}-${item.slot}-${idx}`,
-        })),
+      if (response.status === 409 && data?.activeJobId) {
+        writeStoredJobId(data.activeJobId);
+        setActiveJobId(data.activeJobId);
+        setJobStartedAtMs(Date.now());
+        return;
+      }
+
+      setError(
+        data?.error ?? "Nie udało się uruchomić generowania planu tygodniowego.",
       );
-      setExpandNewDishInstructions(false);
-      setStep("draft");
-    } catch {
-      setError("Błąd połączenia z serwerem podczas generowania planu.");
-    } finally {
       setIsGenerating(false);
+      setJobStartedAtMs(null);
+      onBackgroundStatusChangeRef.current?.(null);
+    } catch {
+      setError("Błąd połączenia z serwerem podczas uruchamiania generowania planu.");
+      setIsGenerating(false);
+      setJobStartedAtMs(null);
+      onBackgroundStatusChangeRef.current?.(null);
     }
   }
 
@@ -269,15 +642,16 @@ export function AutoPlannerDialog({
         }),
       });
 
-      const data = (await response.json()) as {
+      const data = (await response.json().catch(() => null)) as {
         createdEntriesCount?: number;
         createdDishesCount?: number;
         expandedDishesCount?: number;
         expansionFailedCount?: number;
         error?: string;
-      };
-      if (!response.ok) {
-        setError(data.error ?? "Nie udało się zapisać planu do kalendarza.");
+      } | null;
+
+      if (!response.ok || !data) {
+        setError(data?.error ?? "Nie udało się zapisać planu do kalendarza.");
         return;
       }
 
@@ -301,8 +675,10 @@ export function AutoPlannerDialog({
         }
       }
 
+      clearStoredJobId();
       setExpandNewDishInstructions(false);
       setStep("config");
+      onBackgroundStatusChangeRef.current?.(null);
       onOpenChange(false);
       onCommitted(`${entriesMsg}${dishesMsg}${expandedMsg}.`);
     } catch {
@@ -346,6 +722,19 @@ export function AutoPlannerDialog({
         </Alert>
       ) : null}
 
+      {isGenerating ? (
+        <Alert variant="default" className="mb-4 border-emerald-200 bg-emerald-50 text-emerald-900">
+          <AlertDescription className="flex items-start gap-2">
+            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+            <span>
+              Generowanie planu trwa w tle na serwerze ({elapsedSeconds} s). Możesz
+              bezpiecznie zablokować ekran telefonu lub zamknąć to okno — plan nie
+              przepadnie.
+            </span>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       {step === "config" ? (
         <form onSubmit={handleGenerateDraft} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-3">
@@ -355,6 +744,7 @@ export function AutoPlannerDialog({
                 id="auto-plan-start"
                 type="date"
                 required
+                disabled={isGenerating}
                 value={startDate}
                 onChange={(event) => setStartDate(event.target.value)}
               />
@@ -367,6 +757,7 @@ export function AutoPlannerDialog({
                 min={1}
                 max={14}
                 required
+                disabled={isGenerating}
                 value={daysCount}
                 onChange={(event) => setDaysCount(event.target.value)}
               />
@@ -379,6 +770,7 @@ export function AutoPlannerDialog({
                 min={1}
                 max={30}
                 required
+                disabled={isGenerating}
                 value={defaultServings}
                 onChange={(event) => setDefaultServings(event.target.value)}
               />
@@ -394,8 +786,9 @@ export function AutoPlannerDialog({
                   <button
                     key={slot}
                     type="button"
+                    disabled={isGenerating}
                     onClick={() => toggleSlot(slot)}
-                    className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                       active
                         ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--accent-foreground)]"
                         : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
@@ -412,7 +805,8 @@ export function AutoPlannerDialog({
             <Label>Źródło potraw</Label>
             <div className="grid gap-2 sm:grid-cols-3">
               {SOURCE_OPTIONS.map((opt) => {
-                const disabled = opt.value === "DB_ONLY" && dishes.length === 0;
+                const disabled =
+                  isGenerating || (opt.value === "DB_ONLY" && dishes.length === 0);
                 const active = source === opt.value;
                 return (
                   <button
@@ -444,6 +838,7 @@ export function AutoPlannerDialog({
               <Input
                 id="auto-plan-cuisine"
                 maxLength={60}
+                disabled={isGenerating}
                 value={cuisine}
                 onChange={(event) => setCuisine(event.target.value)}
                 placeholder="Np. Polska, Włoska, Dowolna"
@@ -459,8 +854,9 @@ export function AutoPlannerDialog({
                     <button
                       key={diet.value}
                       type="button"
+                      disabled={isGenerating}
                       onClick={() => toggleDiet(diet.value)}
-                      className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      className={`cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                         active
                           ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--accent-foreground)]"
                           : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]"
@@ -481,6 +877,7 @@ export function AutoPlannerDialog({
               </Label>
               <Switch
                 id="rule-two-days"
+                disabled={isGenerating}
                 checked={cookTwoDays}
                 onCheckedChange={setCookTwoDays}
               />
@@ -491,6 +888,7 @@ export function AutoPlannerDialog({
               </Label>
               <Switch
                 id="rule-friday"
+                disabled={isGenerating}
                 checked={meatlessFriday}
                 onCheckedChange={setMeatlessFriday}
               />
@@ -501,6 +899,7 @@ export function AutoPlannerDialog({
               </Label>
               <Switch
                 id="rule-14-days"
+                disabled={isGenerating}
                 checked={avoidLast14Days}
                 onCheckedChange={setAvoidLast14Days}
               />
@@ -513,6 +912,7 @@ export function AutoPlannerDialog({
               id="auto-plan-notes"
               rows={2}
               maxLength={500}
+              disabled={isGenerating}
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
               placeholder="Np. W środę mamy gości (6 porcji), a w sobotę coś szybkiego do 25 min..."
@@ -525,11 +925,13 @@ export function AutoPlannerDialog({
               variant="outline"
               onClick={() => onOpenChange(false)}
             >
-              Anuluj
+              {isGenerating ? "Zamknij (trwa w tle)" : "Anuluj"}
             </Button>
             <Button type="submit" variant="ai" disabled={isGenerating}>
               <Sparkles className="h-4 w-4" aria-hidden="true" />
-              {isGenerating ? "Układanie planu..." : "Wygeneruj podgląd planu"}
+              {isGenerating
+                ? `Układanie planu (${elapsedSeconds} s)...`
+                : "Wygeneruj podgląd planu"}
             </Button>
           </div>
         </form>
@@ -733,7 +1135,12 @@ export function AutoPlannerDialog({
               type="button"
               variant="outline"
               disabled={isCommitting}
-              onClick={() => setStep("config")}
+              onClick={() => {
+                clearStoredJobId();
+                setStep("config");
+                setError(null);
+                onBackgroundStatusChangeRef.current?.(null);
+              }}
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               Wróć do konfiguracji

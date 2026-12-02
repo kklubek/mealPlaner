@@ -164,3 +164,13 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Etap B (Planer Posiłków i Lista Zakupów):** Kompaktowy pasek tygodnia z szybkim linkiem do listy zakupów (`/shopping?create=1&from=...&to=...`), 3-progowy układ kalendarza (szeroki desktop `xl:grid-cols-7`, tabletowy scroll-snap `md–xl`, mobile z wielokolorowymi kropkami slotów), karty z paskami kategorii i `Skeleton`ami; w `/shopping` przeniesienie generatora do modalu, pasek postępu zakupów, kompaktowe dodawanie ręczne, kolorowe ikony działów i dopracowany Tryb Sklepu.
 - [x] **Etap C (Baza Potraw, Pomysły AI i Rodzina):** W `/dishes` poziome pigułki kategorii z ikonami i kolorowe karty; w `/dishes/[id]` hero kategorii, lokalny przelicznik porcji na żywo oraz interaktywne odhaczanie składników w trakcie gotowania; w `/ideas` zwijane kryteria po wygenerowaniu wyników, skeletony ładowania i karty z kolorowym akcentem kategorii; w `/family` avatary inicjałowe członków i wyeksponowany kod zaproszenia.
 - [x] Aktualizacja dokumentacji (`docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md` + ADR-013) oraz weryfikacja (`npx tsc --noEmit`, `npm test`, `npm run build`).
+
+---
+
+## Usprawnienia po v1: Asynchroniczne generowanie planu AI w tle (odporność na blokadę ekranu iOS i timeout Cloudflare)
+
+- [x] **Baza danych (`prisma/schema.prisma` + migracja):** Dodanie enum `AiJobStatus` (`PENDING`, `COMPLETED`, `FAILED`) oraz modelu `AiMealPlanJob` powiązanego z `Family` (z indeksami po `familyId`, `createdAt` i `status`).
+- [x] **Moduł wykonania w tle (`src/lib/ai/meal-plan-runner.ts`):** Przeniesienie logiki generowania planu do funkcji `executeMealPlanJob`, obsługa wygaszania przeterminowanych zadań (`expireStaleMealPlanJobs`), bezpieczna walidacja zapisanego szkicu `parseStoredDraft` oraz czyszczenie starych zadań.
+- [x] **Endpointy API (`GET/POST /api/ai/meal-plan` oraz `GET /api/ai/meal-plan/[jobId]`):** Tworzenie zadania w bazie i uruchomienie w tle przez `after()`, zwrot `202 Accepted` z `jobId`, wykrywanie aktywnego zadania Rodziny (`409` / `GET`), ścisła izolacja `familyId` i nagłówki `Cache-Control: no-store`.
+- [x] **UI i odporny polling (`AutoPlannerDialog`, `PlanClient`):** Zapisywanie `jobId` w `sessionStorage`, odporny polling co 2,5 s z natychmiastowym odświeżaniem przy `visibilitychange` / `focus` / `online` (po odblokowaniu iPhone'a), licznik czasu generowania, opcjonalny `navigator.wakeLock` oraz baner statusu w `PlanClient` po zamknięciu modalu.
+- [x] Aktualizacja dokumentacji (`docs/01-PRD.md`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md` + ADR-014) oraz weryfikacja (`npx prisma validate`, `npx prisma generate`, `npx tsc --noEmit`, `npm test`, `npm run build`).

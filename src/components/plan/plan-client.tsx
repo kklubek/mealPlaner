@@ -41,7 +41,10 @@ import { Switch } from "@/components/ui/switch";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Dialog } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AutoPlannerDialog } from "@/components/plan/auto-planner-dialog";
+import {
+  AutoPlannerDialog,
+  type AutoPlanBackgroundStatus,
+} from "@/components/plan/auto-planner-dialog";
 import type {
   DishOptionDto,
   MealPlanEntryDto,
@@ -115,6 +118,8 @@ export function PlanClient({
 
   // Auto-planner AI dialog state
   const [autoPlannerOpen, setAutoPlannerOpen] = React.useState(false);
+  const [autoPlanBgStatus, setAutoPlanBgStatus] =
+    React.useState<AutoPlanBackgroundStatus>(null);
 
   const weekDates = React.useMemo(() => getWeekDates(weekMonday), [weekMonday]);
   const weekSunday = React.useMemo(() => addDays(weekMonday, 6), [weekMonday]);
@@ -625,6 +630,48 @@ export function PlanClient({
         </Alert>
       ) : null}
 
+      {!autoPlannerOpen && autoPlanBgStatus ? (
+        <Alert
+          variant={
+            autoPlanBgStatus.state === "FAILED"
+              ? "destructive"
+              : autoPlanBgStatus.state === "COMPLETED"
+                ? "success"
+                : "default"
+          }
+          className={
+            autoPlanBgStatus.state === "PENDING"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+              : undefined
+          }
+        >
+          <AlertDescription className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              {autoPlanBgStatus.state === "PENDING"
+                ? "Auto-Planer AI generuje propozycję planu w tle..."
+                : autoPlanBgStatus.state === "COMPLETED"
+                  ? "Propozycja planu AI jest gotowa do przeglądu i zatwierdzenia."
+                  : autoPlanBgStatus.error ??
+                    "Nie udało się wygenerować planu tygodniowego w tle."}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant={autoPlanBgStatus.state === "COMPLETED" ? "default" : "outline"}
+              onClick={() => setAutoPlannerOpen(true)}
+              className="self-start sm:self-auto"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              {autoPlanBgStatus.state === "COMPLETED"
+                ? "Otwórz szkic planu"
+                : autoPlanBgStatus.state === "PENDING"
+                  ? "Podgląd postępu"
+                  : "Otwórz Auto-Planer"}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       {/* Widok Desktop XL: 7 szerokich kolumn */}
       <div className="hidden gap-3 xl:grid xl:grid-cols-7">
         {weekDates.map((dateStr) => renderDayColumn(dateStr, ""))}
@@ -962,6 +1009,7 @@ export function PlanClient({
         onOpenChange={setAutoPlannerOpen}
         defaultStartDate={weekMonday}
         dishes={dishes}
+        onBackgroundStatusChange={setAutoPlanBgStatus}
         onCommitted={async (msg) => {
           setStatusMessage({ type: "success", text: msg });
           await loadWeek(weekMonday);

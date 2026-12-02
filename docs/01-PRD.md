@@ -162,6 +162,7 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
      - *Unikaj dań z ostatnich 14 dni* (backend przekazuje datę ostatniego użycia potraw).
    - Pole tekstowe: **„Dodatkowe uwagi”** (np. „w środę mamy gości – zrób 6 porcji”, „w sobotę coś szybkiego”).
 2. **Przepływ backendowy:**
+   - Zadanie generowania planu działa **asynchronicznie w tle po stronie serwera** jako zapisane w bazie zlecenie powiązane z Rodziną (`AiMealPlanJob` w PostgreSQL). Klient otrzymuje identyfikator zadania (`jobId`), okresowo odpytuje serwer o status (polling) i automatycznie odzyskuje postęp lub gotowy wynik po odblokowaniu ekranu telefonu (np. na iOS) czy powrocie do karty/aplikacji PWA, co chroni także przed przerwaniem połączenia po stronie proxy (np. limitem 100 s Cloudflare) i utratą wygenerowanych danych.
    - Backend pobiera kompaktową listę potraw Rodziny (`id`, `name`, `category`, `tags`, `defaultServings`, `prepTimeMinutes`, `lastUsedDate`) oraz istniejące wpisy z ostatnich 14 dni.
    - Wysyła ustrukturyzowane zapytanie do Responses API (Structured Output z `zod`). Schemat odpowiedzi AI deduplikuje nowe potrawy w tablicy `newDishes` (powiązanej przez klucz referencyjny `newDishKey` we wpisach `entries`, dzięki czemu dania planowane na 2 dni nie powielają składników i opisu), dynamicznie skaluje limit tokenów wyjściowych oraz wymaga wielokrokowego opisu przygotowania spójnego ze składnikami.
    - Dla pozycji wskazanych jako `FROM_DB` backend weryfikuje w bazie, czy `dishId` faktycznie należy do `session.familyId` (ochrona przed halucynacją ID lub IDOR).

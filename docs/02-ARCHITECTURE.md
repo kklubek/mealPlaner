@@ -28,7 +28,9 @@ mealPlaner/
 │       ├── migration_lock.toml
 │       ├── 20261130000000_init/
 │       │   └── migration.sql
-│       └── 20261130000001_meal_plan_custom_title/
+│       ├── 20261130000001_meal_plan_custom_title/
+│       │   └── migration.sql
+│       └── 20261202000000_ai_meal_plan_jobs/
 │           └── migration.sql
 ├── public/
 │   ├── manifest.json
@@ -75,7 +77,9 @@ mealPlaner/
 │   │       │   ├── test/route.ts      # POST test połączenia z wybranym modelem
 │   │       │   ├── dishes/enrich/route.ts
 │   │       │   ├── ideas/route.ts
-│   │       │   └── meal-plan/route.ts
+│   │       │   └── meal-plan/
+│   │       │       ├── route.ts       # GET aktywne zadanie, POST zlecenie planu w tle (202)
+│   │       │       └── [jobId]/route.ts # GET status zadania i wynik Draftu AI
 │   │       ├── dishes/
 │   │       │   ├── route.ts           # GET lista z filtrami, POST nowa potrawa
 │   │       │   └── [id]/route.ts      # GET, PATCH, DELETE potrawa
@@ -112,6 +116,7 @@ mealPlaner/
 │       │   ├── client.ts              # Fabryka getOpenAiClient(familyId) + resolveAiModel(familyId)
 │       │   ├── models.ts              # Filtrowanie i sortowanie modeli OpenAI
 │       │   ├── links.ts               # Deterministyczne linki wyszukiwania (Google, Kwestia Smaku, AniaGotuje)
+│       │   ├── meal-plan-runner.ts    # Wykonanie zadań Auto-Planera w tle + wygaszanie + parseStoredDraft
 │       │   ├── recipe-instructions.ts # Rozwijanie szczegółowych przepisów krok po kroku wyłącznie z istniejących składników
 │       │   └── schemas.ts             # Schematy zod dla Structured Outputs
 │       ├── shopping-aggregator.ts     # Agregacja składników, skalowanie, konwersja g->kg i ml->l
@@ -134,7 +139,7 @@ mealPlaner/
 
 ## 3. Projekt schematu bazy danych (`prisma/schema.prisma`)
 
-Wszystkie zapytania na zasobach rodzinnych (`Dish`, `MealPlanEntry`, `ShoppingList`, `ShoppingListItem`) muszą być filtrowane po `familyId` pobranym z zweryfikowanej sesji serwera.
+Wszystkie zapytania na zasobach rodzinnych (`Dish`, `MealPlanEntry`, `ShoppingList`, `ShoppingListItem`, `AiMealPlanJob`) muszą być filtrowane po `familyId` pobranym z zweryfikowanej sesji serwera.
 
 ```prisma
 generator client {
@@ -191,18 +196,25 @@ enum MealSlot {
   SNACK
 }
 
-model Family {
-  id            String         @id @default(cuid())
-  name          String
-  inviteCode    String         @unique
-  aiModel       String?
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+enum AiJobStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
 
-  members       User[]
-  dishes        Dish[]
-  mealPlan      MealPlanEntry[]
-  shoppingLists ShoppingList[]
+model Family {
+  id             String          @id @default(cuid())
+  name           String
+  inviteCode     String          @unique
+  aiModel        String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  members        User[]
+  dishes         Dish[]
+  mealPlan       MealPlanEntry[]
+  shoppingLists  ShoppingList[]
+  aiMealPlanJobs AiMealPlanJob[]
 }
 
 model User {
@@ -305,6 +317,24 @@ model ShoppingListItem {
 
   @@index([shoppingListId])
 }
+
+model AiMealPlanJob {
+  id           String      @id @default(cuid())
+  familyId     String
+  createdById  String?
+  status       AiJobStatus @default(PENDING)
+  model        String?
+  resultJson   Json?
+  errorMessage String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  completedAt  DateTime?
+
+  family       Family      @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@index([familyId, createdAt])
+  @@index([familyId, status])
+}
 ```
 
 ---
@@ -334,7 +364,8 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 | `/api/meal-plans` | `GET`, `POST` | Sesja + Rodzina | Standardowy | Pobranie kalendarza z zakresu dat; dodanie wpisu posiłku |
 | `/api/meal-plans/[id]` | `PATCH`, `DELETE` | Sesja + Rodzina | Standardowy | Zmiana porcji, flagi `isLeftover`, daty/slotu lub usunięcie wpisu |
 | `/api/meal-plans/copy` | `POST` | Sesja + Rodzina | Standardowy | Skopiowanie wpisu na kolejny dzień (opcjonalnie z `isLeftover = true`) |
-| `/api/ai/meal-plan` | `POST` | Sesja + Rodzina | Tak (Family) | Wygenerowanie propozycji (Draft) planu tygodniowego przez Responses API (deduplikacja `newDishes`, dynamiczny limit tokenów, wielokrokowe opisy przygotowania) |
+| `/api/ai/meal-plan` | `GET`, `POST` | Sesja + Rodzina | Tak (Family) | `GET`: sprawdzenie aktywnego zadania w tle; `POST`: zlecenie wygenerowania Draftu planu w tle (`202 Accepted` + `jobId`, `409` przy aktywnym zadaniu) |
+| `/api/ai/meal-plan/[jobId]` | `GET` | Sesja + Rodzina | Brak (polling) | Pobranie statusu zadania (`PENDING` / `COMPLETED` / `FAILED`) i gotowego Draftu z `Cache-Control: no-store` |
 | `/api/meal-plans/commit-draft` | `POST` | Sesja + Rodzina | Standardowy (oraz AI przy `expandNewDishInstructions`) | Transakcyjne zapisanie nowości AI (opcjonalne, z opcją równoległego rozwinięcia szczegółowych przepisów przed transakcją bez zmiany składników) oraz wpisów w kalendarzu |
 | `/api/shopping-lists` | `GET`, `POST` | Sesja + Rodzina | Standardowy | Lista zakupów Rodziny oraz wygenerowanie nowej listy z agregacją składników |
 | `/api/shopping-lists/[id]` | `GET`, `DELETE` | Sesja + Rodzina | Standardowy | Pobranie pozycji listy (dla pollingu w Trybie Sklepu) oraz usunięcie listy |
@@ -377,8 +408,10 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 - W trybie `TASTE_DISCOVERY` przy włączonym `useFamilyTasteProfile: true` backend pobiera z bazy kompaktową listę zapisanych potraw tej Rodziny (`where: { familyId: session.familyId }`, limit maks. 80 rekordów: `name`, `category`, `tags`) i przekazuje ją w `input` do Responses API, instruując model w `instructions`, aby wydedukował profil smakowy i zaproponował **nowe** potrawy niebędące duplikatami tej listy (wraz z polem `matchReason`).
 - Przy akcji **„Wyszukaj inne”** klient przesyła w żądaniu tablicę `excludeTitles` (maks. 30 tytułów z bieżącej sesji wyszukiwania, po maks. 120 znaków każdy). Backend przekazuje ją w `input`, aby model zwrócił 5 innych, niepowtarzających się propozycji.
 
-### Deduplikacja `newDishes` i opcjonalne 2-etapowe rozwijanie przepisów w Auto-Planerze
-- `POST /api/ai/meal-plan` używa schematu ze zdeduplikowaną tablicą `newDishes` (każda unikalna nowa potrawa ma `tempKey`, a wpisy w `entries` wskazują `newDishKey`, dzięki czemu dania gotowane na 2 dni nie powielają składników i instrukcji w wyjściu JSON), dynamicznie skaluje `max_output_tokens` i wymaga szczegółowego opisu krok po kroku spójnego ze składnikami.
+### Deduplikacja `newDishes`, wykonanie w tle i opcjonalne 2-etapowe rozwijanie przepisów w Auto-Planerze
+- `POST /api/ai/meal-plan` tworzy w PostgreSQL rekord `AiMealPlanJob` (`status: PENDING`, przypisany do `session.familyId`), zleca wykonanie `executeMealPlanJob()` w tle przez `after()` z `next/server` i natychmiast zwraca `202 Accepted` z `jobId` (lub `409` z `activeJobId`, jeśli dla Rodziny trwa już inne generowanie).
+- `executeMealPlanJob()` w `src/lib/ai/meal-plan-runner.ts` używa schematu ze zdeduplikowaną tablicą `newDishes` (każda unikalna nowa potrawa ma `tempKey`, a wpisy w `entries` wskazują `newDishKey`, dzięki czemu dania gotowane na 2 dni nie powielają składników i instrukcji w wyjściu JSON), dynamicznie skaluje `max_output_tokens`, wymaga szczegółowego opisu krok po kroku spójnego ze składnikami oraz zapisuje wynik lub komunikat błędu w `AiMealPlanJob` (z wygaszaniem przeterminowanych zadań po 3 minutach).
+- Klient (`AutoPlannerDialog`) zapisuje `jobId` w `sessionStorage`, odpytuje `GET /api/ai/meal-plan/[jobId]` (`Cache-Control: no-store`) co 2,5 s oraz natychmiast po zdarzeniach `visibilitychange`, `focus` i `online`, co zapewnia pełną odporność na wygaszenie ekranu iOS i limit 100 s Cloudflare.
 - Gdy w oknie Draftu użytkownik włączy opcjonalny przełącznik `expandNewDishInstructions`, `POST /api/meal-plans/commit-draft` (przed uruchomieniem transakcji Prisma i po sprawdzeniu limitów `AI_BURST` / `AI_HOURLY`) równolegle wywołuje `expandUniqueDishInstructions()` z `src/lib/ai/recipe-instructions.ts` (pula max 4 współbieżnych zapytań, budżet czasu 75 s, limit 25 potraw) wyłącznie na bazie istniejących składników każdej nowej potrawy (bez modyfikacji składników, porcji czy czasu), z bezpiecznym fallbackiem do podstawowego opisu z Draftu w razie błędu lub przekroczenia budżetu.
 
 ---
