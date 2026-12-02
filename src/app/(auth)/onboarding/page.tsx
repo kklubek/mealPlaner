@@ -17,7 +17,7 @@ export default async function OnboardingPage() {
   const requiresAccessCode = isRegistrationAccessCodeRequired();
 
   return (
-    <main className="flex min-h-dvh items-center justify-center px-4 py-10">
+    <main className="flex min-h-dvh items-center justify-center bg-[radial-gradient(ellipse_at_top,_#ecfdf5_0%,_#faf8f4_55%,_#f4efe6_100%)] px-4 py-10">
       <OnboardingClient
         userName={session.name}
         requiresAccessCode={requiresAccessCode}

@@ -9,13 +9,35 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export default async function ShoppingPage() {
+const DATE_PARAM_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+function pickSingleParam(
+  value: string | string[] | undefined,
+): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+interface ShoppingPageProps {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+export default async function ShoppingPage({ searchParams }: ShoppingPageProps) {
   let session;
   try {
     session = await requireFamilySession();
   } catch {
     redirect("/login");
   }
+
+  const resolvedParams = await searchParams;
+  const rawFrom = pickSingleParam(resolvedParams.from);
+  const rawTo = pickSingleParam(resolvedParams.to);
+  const rawCreate = pickSingleParam(resolvedParams.create);
+
+  const initialFrom =
+    rawFrom && DATE_PARAM_REGEX.test(rawFrom) ? rawFrom : undefined;
+  const initialTo = rawTo && DATE_PARAM_REGEX.test(rawTo) ? rawTo : undefined;
+  const openGeneratorInitially = rawCreate === "1";
 
   const lists = await prisma.shoppingList.findMany({
     where: { familyId: session.familyId },
@@ -45,5 +67,13 @@ export default async function ShoppingPage() {
     })),
   }));
 
-  return <ShoppingClient initialLists={initialLists} todayStr={getTodayDateString()} />;
+  return (
+    <ShoppingClient
+      initialLists={initialLists}
+      todayStr={getTodayDateString()}
+      initialFrom={initialFrom}
+      initialTo={initialTo}
+      openGeneratorInitially={openGeneratorInitially}
+    />
+  );
 }

@@ -85,12 +85,12 @@ export function RegisterForm({ requiresAccessCode }: RegisterFormProps) {
   }
 
   return (
-    <Card className="w-full max-w-md shadow-sm">
+    <Card className="w-full max-w-md shadow-md">
       <CardHeader className="text-center">
-        <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent)] text-[var(--primary)]">
+        <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-sm">
           <UtensilsCrossed className="h-6 w-6" aria-hidden="true" />
         </div>
-        <CardTitle className="text-2xl">Załóż konto</CardTitle>
+        <CardTitle className="font-display text-2xl font-bold">Załóż konto</CardTitle>
         <CardDescription>Dołącz do Planera Posiłków swojej Rodziny</CardDescription>
       </CardHeader>
 

@@ -3,11 +3,14 @@
 import * as React from "react";
 import type { IngredientUnit, ShoppingCategory } from "@prisma/client";
 import {
+  CalendarRange,
   Check,
   Plus,
   RefreshCw,
   ShoppingBag,
   ShoppingCart,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { addDays, formatPolishDayMonth } from "@/lib/date-utils";
@@ -16,11 +19,12 @@ import {
   SHOPPING_CATEGORY_LABELS,
   SHOPPING_CATEGORY_ORDER,
 } from "@/lib/labels";
+import { SHOPPING_CATEGORY_THEME } from "@/lib/ui-theme";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -54,16 +58,28 @@ export interface ShoppingListDto {
 interface ShoppingClientProps {
   initialLists: ShoppingListDto[];
   todayStr: string;
+  initialFrom?: string;
+  initialTo?: string;
+  openGeneratorInitially?: boolean;
 }
 
-export function ShoppingClient({ initialLists, todayStr }: ShoppingClientProps) {
+export function ShoppingClient({
+  initialLists,
+  todayStr,
+  initialFrom,
+  initialTo,
+  openGeneratorInitially = false,
+}: ShoppingClientProps) {
   const [lists, setLists] = React.useState<ShoppingListDto[]>(initialLists);
   const [activeListId, setActiveListId] = React.useState<string>(
     initialLists[0]?.id ?? "",
   );
 
-  const [dateFrom, setDateFrom] = React.useState(todayStr);
-  const [dateTo, setDateTo] = React.useState(() => addDays(todayStr, 6));
+  const [generatorOpen, setGeneratorOpen] = React.useState(openGeneratorInitially);
+  const [dateFrom, setDateFrom] = React.useState(initialFrom ?? todayStr);
+  const [dateTo, setDateTo] = React.useState(
+    () => initialTo ?? addDays(initialFrom ?? todayStr, 6),
+  );
   const [customTitle, setCustomTitle] = React.useState("");
   const [isGenerating, setIsGenerating] = React.useState(false);
 
@@ -76,6 +92,7 @@ export function ShoppingClient({ initialLists, todayStr }: ShoppingClientProps) 
   const [manualUnit, setManualUnit] = React.useState<string>("");
   const [manualCategory, setManualCategory] =
     React.useState<ShoppingCategory>("OTHER");
+  const [showManualDetails, setShowManualDetails] = React.useState(false);
   const [isAddingManual, setIsAddingManual] = React.useState(false);
 
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false);
@@ -173,6 +190,7 @@ export function ShoppingClient({ initialLists, todayStr }: ShoppingClientProps) 
       setLists((prev) => [data.list as ShoppingListDto, ...prev]);
       setActiveListId(data.list.id);
       setCustomTitle("");
+      setGeneratorOpen(false);
       setSuccessMessage(
         data.list.items.length > 0
           ? `Utworzono listę „${data.list.title}” (${data.list.items.length} produktów).`
@@ -415,32 +433,69 @@ export function ShoppingClient({ initialLists, todayStr }: ShoppingClientProps) 
 
   const totalCount = activeList?.items.length ?? 0;
   const checkedCount = activeList?.items.filter((i) => i.checked).length ?? 0;
+  const progressPercent =
+    totalCount > 0 ? Math.round((checkedCount / totalCount) * 100) : 0;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-5">
+      {/* Nagłówek i główne akcje */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--foreground)]">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--foreground)] sm:text-3xl">
             Inteligentna Lista Zakupów
           </h1>
-          <p className="text-sm text-[var(--muted-foreground)]">
-            Automatyczna agregacja składników z kalendarza i wspólne zakupy na żywo.
+          <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
+            {storeMode
+              ? "Tryb Sklepu aktywny — większe kafelki i synchronizacja z rodziną na żywo."
+              : "Automatyczna agregacja składników z kalendarza i wspólne zakupy na żywo."}
           </p>
         </div>
 
-        {activeList ? (
-          <div className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2">
-            <ShoppingBag className="h-4 w-4 text-[var(--primary)]" aria-hidden="true" />
-            <Label htmlFor="store-mode-switch" className="text-sm font-semibold">
-              Tryb Sklepu
-            </Label>
-            <Switch
-              id="store-mode-switch"
-              checked={storeMode}
-              onCheckedChange={setStoreMode}
-            />
-          </div>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {!storeMode ? (
+            <Button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setGeneratorOpen(true);
+              }}
+              className="flex-1 sm:flex-initial"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Nowa lista z planu
+            </Button>
+          ) : null}
+
+          {activeList ? (
+            <div
+              className={cn(
+                "flex items-center gap-3 rounded-xl border px-3.5 py-2 transition-colors",
+                storeMode
+                  ? "border-emerald-300 bg-[var(--accent)] shadow-xs"
+                  : "border-[var(--border)] bg-[var(--card)]",
+              )}
+            >
+              <ShoppingBag
+                className={cn(
+                  "h-4 w-4",
+                  storeMode ? "text-[var(--primary)]" : "text-[var(--muted-foreground)]",
+                )}
+                aria-hidden="true"
+              />
+              <Label
+                htmlFor="store-mode-switch"
+                className="cursor-pointer text-sm font-semibold"
+              >
+                Tryb Sklepu
+              </Label>
+              <Switch
+                id="store-mode-switch"
+                checked={storeMode}
+                onCheckedChange={setStoreMode}
+              />
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {error ? (
@@ -455,40 +510,414 @@ export function ShoppingClient({ initialLists, todayStr }: ShoppingClientProps) 
         </Alert>
       ) : null}
 
-      {/* Panel generatora (ukryty w Trybie Sklepu) */}
-      {!storeMode ? (
+      {/* Aktywna lista lub stan pusty */}
+      {lists.length === 0 ? (
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Wygeneruj nową listę z kalendarza</CardTitle>
-            <CardDescription>
-              Składniki są skalowane do liczby porcji, sumowane i przeliczane (g→kg, ml→l).
-              Wpisy oznaczone jako „Dzień 2 (z wczoraj)” są automatycznie pomijane.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-wrap gap-2">
+          <CardContent className="flex flex-col items-center justify-center gap-4 py-12 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent)] text-[var(--primary)] ring-1 ring-emerald-200/70">
+              <ShoppingCart className="h-7 w-7" aria-hidden="true" />
+            </div>
+            <div className="space-y-1">
+              <p className="font-display text-xl font-bold text-[var(--foreground)]">
+                Brak utworzonych list zakupów
+              </p>
+              <p className="max-w-md text-sm text-[var(--muted-foreground)]">
+                Wygeneruj pierwszą listę na podstawie zaplanowanych posiłków — składniki zostaną
+                automatycznie zsumowane i przeliczone (g→kg, ml→l).
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-center gap-2.5 pt-1">
               <Button
                 type="button"
                 variant="secondary"
                 disabled={isGenerating}
                 onClick={() => handleQuickPreset(3)}
               >
+                <Sparkles className="h-4 w-4 text-[var(--primary)]" aria-hidden="true" />
                 Najbliższe 3 dni
               </Button>
               <Button
                 type="button"
-                variant="secondary"
                 disabled={isGenerating}
                 onClick={() => handleQuickPreset(7)}
               >
+                <CalendarRange className="h-4 w-4" aria-hidden="true" />
                 Najbliższe 7 dni
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setGeneratorOpen(true)}
+              >
+                Własny zakres
+              </Button>
             </div>
+          </CardContent>
+        </Card>
+      ) : activeList ? (
+        <div className="space-y-4">
+          {/* Pasek aktywnej listy + pasek postępu */}
+          <Card>
+            <CardContent className="space-y-3.5 p-4 sm:p-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
+                  <Select
+                    aria-label="Wybierz aktywną listę zakupów"
+                    value={activeList.id}
+                    onChange={(event) => setActiveListId(event.target.value)}
+                    className="font-semibold sm:max-w-xs"
+                  >
+                    {lists.map((list) => (
+                      <option key={list.id} value={list.id}>
+                        {list.title} ({list.items.filter((i) => i.checked).length}/
+                        {list.items.length})
+                      </option>
+                    ))}
+                  </Select>
 
-            <form
-              onSubmit={handleCustomGenerate}
-              className="grid gap-3 border-t border-[var(--border)] pt-4 sm:grid-cols-4 sm:items-end"
-            >
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
+                    <button
+                      type="button"
+                      onClick={() => void refreshActiveList()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+                      title="Odśwież stan z bazy"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin text-[var(--primary)]" : ""}`}
+                        aria-hidden="true"
+                      />
+                      Synchronizacja na żywo
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {storeMode ? (
+                    <div className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5">
+                      <Switch
+                        id="hide-checked-switch"
+                        checked={hideCheckedInStoreMode}
+                        onCheckedChange={setHideCheckedInStoreMode}
+                      />
+                      <Label htmlFor="hide-checked-switch" className="cursor-pointer text-xs font-medium">
+                        Ukryj kupione
+                      </Label>
+                    </div>
+                  ) : (
+                    <>
+                      {checkedCount > 0 ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={isClearingChecked}
+                          onClick={handleClearChecked}
+                        >
+                          Wyczyść kupione
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setDeleteDialogOpen(true)}
+                      >
+                        <Trash2
+                          className="h-4 w-4 text-[var(--destructive)]"
+                          aria-hidden="true"
+                        />
+                        Usuń listę
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Pasek postępu */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-[var(--muted-foreground)]">
+                    Postęp zakupów
+                  </span>
+                  <span className="font-semibold tabular-nums text-[var(--foreground)]">
+                    Kupiono {checkedCount} z {totalCount} ({progressPercent}%)
+                  </span>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-stone-100">
+                  <div
+                    className={cn(
+                      "h-full rounded-full transition-all duration-300",
+                      progressPercent === 100 && totalCount > 0
+                        ? "bg-emerald-500"
+                        : "bg-[var(--primary)]",
+                    )}
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Kompaktowe ręczne dopisywanie produktów (ukryte w Trybie Sklepu) */}
+          {!storeMode ? (
+            <Card>
+              <CardContent className="p-3.5 sm:p-4">
+                <form onSubmit={handleAddManualItem} className="space-y-3">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <div className="flex-1">
+                      <Input
+                        aria-label="Nazwa produktu spoza planu"
+                        required
+                        maxLength={120}
+                        value={manualName}
+                        onChange={(event) => setManualName(event.target.value)}
+                        placeholder="Dopisz produkt spoza planu (np. ręcznik papierowy)..."
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-11 px-3"
+                        onClick={() => setShowManualDetails((prev) => !prev)}
+                        aria-expanded={showManualDetails}
+                      >
+                        <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                        <span>Szczegóły</span>
+                      </Button>
+                      <Button
+                        type="submit"
+                        disabled={isAddingManual}
+                        className="h-11 shrink-0"
+                      >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        Dodaj
+                      </Button>
+                    </div>
+                  </div>
+
+                  {showManualDetails ? (
+                    <div className="grid gap-2.5 border-t border-[var(--border)]/70 pt-3 sm:grid-cols-3">
+                      <Input
+                        aria-label="Ilość (opcjonalnie)"
+                        type="number"
+                        step="any"
+                        min="0.01"
+                        value={manualAmount}
+                        onChange={(event) => setManualAmount(event.target.value)}
+                        placeholder="Ilość (opcjonalnie)"
+                      />
+                      <Select
+                        aria-label="Jednostka (opcjonalnie)"
+                        value={manualUnit}
+                        onChange={(event) => setManualUnit(event.target.value)}
+                      >
+                        <option value="">Bez jednostki</option>
+                        {(Object.keys(INGREDIENT_UNIT_LABELS) as IngredientUnit[]).map((u) => (
+                          <option key={u} value={u}>
+                            {INGREDIENT_UNIT_LABELS[u]}
+                          </option>
+                        ))}
+                      </Select>
+                      <Select
+                        aria-label="Dział sklepowy"
+                        value={manualCategory}
+                        onChange={(event) =>
+                          setManualCategory(event.target.value as ShoppingCategory)
+                        }
+                      >
+                        {SHOPPING_CATEGORY_ORDER.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {SHOPPING_CATEGORY_LABELS[cat]}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  ) : null}
+                </form>
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {/* Pozycje pogrupowane po działach */}
+          {groupedItems.length === 0 ? (
+            <Card>
+              <CardContent className="py-12 text-center text-sm text-[var(--muted-foreground)]">
+                {totalCount === 0
+                  ? "Ta lista jest pusta. Dopisz produkty ręcznie lub wygeneruj nową listę z zaplanowanego tygodnia."
+                  : "Wszystkie produkty z tej listy zostały już kupione!"}
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              {groupedItems.map((group) => {
+                const catTheme = SHOPPING_CATEGORY_THEME[group.category];
+                const CatIcon = catTheme.icon;
+                const remainingInGroup = group.items.filter((i) => !i.checked).length;
+
+                return (
+                  <Card key={group.category} className="overflow-hidden">
+                    <CardHeader className={cn("py-3.5", catTheme.headerTintClass)}>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={cn(
+                              "flex h-8 w-8 shrink-0 items-center justify-center rounded-xl",
+                              catTheme.iconWrapClass,
+                            )}
+                          >
+                            <CatIcon className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                          <CardTitle className="text-base font-bold">
+                            {SHOPPING_CATEGORY_LABELS[group.category]}
+                          </CardTitle>
+                        </div>
+                        <Badge variant="outline" className="tabular-nums">
+                          {remainingInGroup}/{group.items.length}
+                        </Badge>
+                      </div>
+                    </CardHeader>
+
+                    <CardContent className="space-y-1.5 p-3.5 sm:p-4">
+                      {group.items.map((item) => (
+                        <div
+                          key={item.id}
+                          className={cn(
+                            "flex items-center justify-between gap-2 rounded-xl border px-3 transition-all duration-150",
+                            storeMode ? "min-h-[56px] py-2.5" : "min-h-[48px] py-2",
+                            item.checked
+                              ? "border-[var(--border)]/60 bg-[var(--surface-subtle)]/80 opacity-60"
+                              : "border-[var(--border)] bg-[var(--card)] hover:border-stone-300",
+                          )}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleToggleItem(item)}
+                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "flex shrink-0 items-center justify-center rounded-lg border-2 transition-colors",
+                                storeMode ? "h-7 w-7" : "h-5 w-5",
+                                item.checked
+                                  ? "border-[var(--primary)] bg-[var(--primary)] text-white"
+                                  : "border-stone-400 bg-white",
+                              )}
+                            >
+                              {item.checked ? (
+                                <Check
+                                  className={storeMode ? "h-4 w-4" : "h-3.5 w-3.5"}
+                                  aria-hidden="true"
+                                />
+                              ) : null}
+                            </span>
+
+                            <div className="min-w-0 flex-1">
+                              <p
+                                className={cn(
+                                  "truncate font-medium",
+                                  storeMode ? "text-base" : "text-sm",
+                                  item.checked
+                                    ? "text-[var(--muted-foreground)] line-through"
+                                    : "text-[var(--foreground)]",
+                                )}
+                              >
+                                {item.name}
+                              </p>
+                              {item.isManual ? (
+                                <span className="text-[10px] font-medium text-[var(--muted-foreground)]">
+                                  Dopisano ręcznie
+                                </span>
+                              ) : null}
+                            </div>
+
+                            {item.amount !== null ? (
+                              <span
+                                className={cn(
+                                  "shrink-0 rounded-lg bg-[var(--surface-subtle)] px-2 py-1 font-semibold tabular-nums text-[var(--foreground)]",
+                                  storeMode ? "text-sm" : "text-xs",
+                                )}
+                              >
+                                {item.amount}{" "}
+                                {item.unit ? INGREDIENT_UNIT_LABELS[item.unit] : ""}
+                              </span>
+                            ) : null}
+                          </button>
+
+                          {!storeMode ? (
+                            <button
+                              type="button"
+                              aria-label={`Usuń ${item.name}`}
+                              onClick={() => handleDeleteItem(item.id)}
+                              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-red-50 hover:text-[var(--destructive)]"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {/* Modal generatora listy z kalendarza */}
+      <Dialog
+        open={generatorOpen}
+        onOpenChange={setGeneratorOpen}
+        title="Nowa lista zakupów z planu"
+        description="Składniki są automatycznie skalowane do porcji, sumowane i przeliczane (g→kg, ml→l). Wpisy „Dzień 2 (z wczoraj)” są pomijane."
+        className="sm:max-w-xl"
+      >
+        <div className="space-y-5">
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+              Szybki wybór
+            </p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={isGenerating}
+                onClick={() => handleQuickPreset(3)}
+                className="flex cursor-pointer flex-col items-start gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface-subtle)]/70 p-3.5 text-left transition-colors hover:border-emerald-300 hover:bg-[var(--accent)] disabled:opacity-50"
+              >
+                <span className="text-sm font-bold text-[var(--foreground)]">
+                  Najbliższe 3 dni
+                </span>
+                <span className="text-xs text-[var(--muted-foreground)]">
+                  {formatPolishDayMonth(todayStr)} – {formatPolishDayMonth(addDays(todayStr, 2))}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={isGenerating}
+                onClick={() => handleQuickPreset(7)}
+                className="flex cursor-pointer flex-col items-start gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface-subtle)]/70 p-3.5 text-left transition-colors hover:border-emerald-300 hover:bg-[var(--accent)] disabled:opacity-50"
+              >
+                <span className="text-sm font-bold text-[var(--foreground)]">
+                  Najbliższe 7 dni
+                </span>
+                <span className="text-xs text-[var(--muted-foreground)]">
+                  {formatPolishDayMonth(todayStr)} – {formatPolishDayMonth(addDays(todayStr, 6))}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleCustomGenerate}
+            className="space-y-4 border-t border-[var(--border)] pt-4"
+          >
+            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+              Lub własny zakres dat
+            </p>
+            <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="shop-date-from">Od dnia</Label>
                 <Input
@@ -509,292 +938,35 @@ export function ShoppingClient({ initialLists, todayStr }: ShoppingClientProps) 
                   onChange={(event) => setDateTo(event.target.value)}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="shop-custom-title">Nazwa listy (opcjonalnie)</Label>
-                <Input
-                  id="shop-custom-title"
-                  maxLength={120}
-                  value={customTitle}
-                  onChange={(event) => setCustomTitle(event.target.value)}
-                  placeholder="Np. Zakupy weekendowe"
-                />
-              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="shop-custom-title">Nazwa listy (opcjonalnie)</Label>
+              <Input
+                id="shop-custom-title"
+                maxLength={120}
+                value={customTitle}
+                onChange={(event) => setCustomTitle(event.target.value)}
+                placeholder="Np. Zakupy weekendowe"
+              />
+            </div>
+
+            <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setGeneratorOpen(false)}
+              >
+                Anuluj
+              </Button>
               <Button type="submit" disabled={isGenerating}>
                 <ShoppingCart className="h-4 w-4" aria-hidden="true" />
                 {isGenerating ? "Generowanie..." : "Generuj listę"}
               </Button>
-            </form>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {/* Aktywna lista */}
-      {lists.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-            <ShoppingCart className="h-8 w-8 text-[var(--primary)]" aria-hidden="true" />
-            <p className="text-base font-semibold text-[var(--foreground)]">
-              Brak utworzonych list zakupów
-            </p>
-            <p className="max-w-md text-sm text-[var(--muted-foreground)]">
-              Kliknij „Najbliższe 3 dni” lub „Najbliższe 7 dni”, aby utworzyć listę na podstawie
-              zaplanowanych posiłków.
-            </p>
-          </CardContent>
-        </Card>
-      ) : activeList ? (
-        <div className="space-y-4">
-          {/* Pasek aktywnej listy */}
-          <Card>
-            <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
-                <Select
-                  aria-label="Wybierz aktywną listę zakupów"
-                  value={activeList.id}
-                  onChange={(event) => setActiveListId(event.target.value)}
-                  className="sm:max-w-xs"
-                >
-                  {lists.map((list) => (
-                    <option key={list.id} value={list.id}>
-                      {list.title} ({list.items.filter((i) => i.checked).length}/
-                      {list.items.length})
-                    </option>
-                  ))}
-                </Select>
-
-                <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
-                  <Badge variant={checkedCount === totalCount && totalCount > 0 ? "success" : "secondary"}>
-                    Kupiono {checkedCount} z {totalCount}
-                  </Badge>
-                  <button
-                    type="button"
-                    onClick={() => void refreshActiveList()}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 hover:bg-[var(--secondary)]"
-                    title="Odśwież stan z bazy"
-                  >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin" : ""}`}
-                      aria-hidden="true"
-                    />
-                    Synchronizacja Rodziny
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {storeMode ? (
-                  <div className="flex items-center gap-2">
-                    <Switch
-                      id="hide-checked-switch"
-                      checked={hideCheckedInStoreMode}
-                      onCheckedChange={setHideCheckedInStoreMode}
-                    />
-                    <Label htmlFor="hide-checked-switch" className="text-xs">
-                      Ukryj kupione
-                    </Label>
-                  </div>
-                ) : (
-                  <>
-                    {checkedCount > 0 ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={isClearingChecked}
-                        onClick={handleClearChecked}
-                      >
-                        Wyczyść kupione
-                      </Button>
-                    ) : null}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setDeleteDialogOpen(true)}
-                    >
-                      <Trash2
-                        className="h-4 w-4 text-[var(--destructive)]"
-                        aria-hidden="true"
-                      />
-                      Usuń listę
-                    </Button>
-                  </>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Ręczne dopisywanie produktów */}
-          <Card>
-            <CardContent className="p-4">
-              <form
-                onSubmit={handleAddManualItem}
-                className="grid gap-2.5 sm:grid-cols-12 sm:items-center"
-              >
-                <div className="sm:col-span-5">
-                  <Input
-                    aria-label="Nazwa produktu spoza planu"
-                    required
-                    maxLength={120}
-                    value={manualName}
-                    onChange={(event) => setManualName(event.target.value)}
-                    placeholder="Dopisz produkt spoza planu (np. ręcznik papierowy)..."
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2 sm:col-span-3">
-                  <Input
-                    aria-label="Ilość (opcjonalnie)"
-                    type="number"
-                    step="any"
-                    min="0.01"
-                    value={manualAmount}
-                    onChange={(event) => setManualAmount(event.target.value)}
-                    placeholder="Ilość"
-                  />
-                  <Select
-                    aria-label="Jednostka (opcjonalnie)"
-                    value={manualUnit}
-                    onChange={(event) => setManualUnit(event.target.value)}
-                  >
-                    <option value="">Bez jedn.</option>
-                    {(Object.keys(INGREDIENT_UNIT_LABELS) as IngredientUnit[]).map((u) => (
-                      <option key={u} value={u}>
-                        {INGREDIENT_UNIT_LABELS[u]}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="flex gap-2 sm:col-span-4">
-                  <Select
-                    aria-label="Dział sklepowy"
-                    value={manualCategory}
-                    onChange={(event) =>
-                      setManualCategory(event.target.value as ShoppingCategory)
-                    }
-                  >
-                    {SHOPPING_CATEGORY_ORDER.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {SHOPPING_CATEGORY_LABELS[cat]}
-                      </option>
-                    ))}
-                  </Select>
-                  <Button type="submit" disabled={isAddingManual} className="shrink-0">
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                    Dodaj
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-
-          {/* Pozycje pogrupowane po działach */}
-          {groupedItems.length === 0 ? (
-            <Card>
-              <CardContent className="py-10 text-center text-sm text-[var(--muted-foreground)]">
-                {totalCount === 0
-                  ? "Ta lista jest pusta. Dopisz produkty ręcznie lub wygeneruj listę z zaplanowanego tygodnia."
-                  : "Wszystkie produkty z tej listy zostały już kupione!"}
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="grid gap-4 md:grid-cols-2">
-              {groupedItems.map((group) => (
-                <Card key={group.category}>
-                  <CardHeader className="pb-2">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-base">
-                        {SHOPPING_CATEGORY_LABELS[group.category]}
-                      </CardTitle>
-                      <Badge variant="outline">
-                        {group.items.filter((i) => !i.checked).length}/{group.items.length}
-                      </Badge>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="space-y-1.5">
-                    {group.items.map((item) => (
-                      <div
-                        key={item.id}
-                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 transition-colors ${
-                          storeMode ? "min-h-[56px] py-2.5" : "min-h-[44px] py-2"
-                        } ${
-                          item.checked
-                            ? "border-[var(--border)]/60 bg-[var(--secondary)]/50 opacity-65"
-                            : "border-[var(--border)] bg-[var(--card)]"
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleToggleItem(item)}
-                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`flex shrink-0 items-center justify-center rounded-lg border-2 transition-colors ${
-                              storeMode ? "h-7 w-7" : "h-5 w-5"
-                            } ${
-                              item.checked
-                                ? "border-[var(--primary)] bg-[var(--primary)] text-white"
-                                : "border-stone-400 bg-white"
-                            }`}
-                          >
-                            {item.checked ? (
-                              <Check
-                                className={storeMode ? "h-4 w-4" : "h-3.5 w-3.5"}
-                                aria-hidden="true"
-                              />
-                            ) : null}
-                          </span>
-
-                          <div className="min-w-0 flex-1">
-                            <p
-                              className={`truncate font-medium ${
-                                storeMode ? "text-base" : "text-sm"
-                              } ${
-                                item.checked
-                                  ? "text-[var(--muted-foreground)] line-through"
-                                  : "text-[var(--foreground)]"
-                              }`}
-                            >
-                              {item.name}
-                            </p>
-                            {item.isManual ? (
-                              <span className="text-[10px] text-[var(--muted-foreground)]">
-                                Dopisano ręcznie
-                              </span>
-                            ) : null}
-                          </div>
-
-                          {item.amount !== null ? (
-                            <span
-                              className={`shrink-0 font-semibold ${
-                                storeMode ? "text-sm" : "text-xs"
-                              } text-[var(--foreground)]`}
-                            >
-                              {item.amount}{" "}
-                              {item.unit ? INGREDIENT_UNIT_LABELS[item.unit] : ""}
-                            </span>
-                          ) : null}
-                        </button>
-
-                        {!storeMode ? (
-                          <button
-                            type="button"
-                            aria-label={`Usuń ${item.name}`}
-                            onClick={() => handleDeleteItem(item.id)}
-                            className="cursor-pointer rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-red-50 hover:text-[var(--destructive)]"
-                          >
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                        ) : null}
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              ))}
             </div>
-          )}
+          </form>
         </div>
-      ) : null}
+      </Dialog>
 
       <Dialog
         open={deleteDialogOpen}

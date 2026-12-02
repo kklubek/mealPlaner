@@ -19,6 +19,7 @@ import {
   MEAL_SLOT_LABELS,
   MEAL_SLOT_ORDER,
 } from "@/lib/labels";
+import { MEAL_SLOT_THEME } from "@/lib/ui-theme";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -526,7 +527,7 @@ export function AutoPlannerDialog({
             >
               Anuluj
             </Button>
-            <Button type="submit" disabled={isGenerating}>
+            <Button type="submit" variant="ai" disabled={isGenerating}>
               <Sparkles className="h-4 w-4" aria-hidden="true" />
               {isGenerating ? "Układanie planu..." : "Wygeneruj podgląd planu"}
             </Button>
@@ -563,9 +564,11 @@ export function AutoPlannerDialog({
                       >
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge variant="outline">
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${MEAL_SLOT_THEME[entry.slot].badgeClass}`}
+                            >
                               {MEAL_SLOT_LABELS[entry.slot]}
-                            </Badge>
+                            </span>
                             <Badge
                               variant={
                                 entry.sourceType === "FROM_DB" ? "success" : "warning"

@@ -99,10 +99,10 @@ export function OnboardingClient({
     <div className="mx-auto w-full max-w-3xl space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--foreground)]">
+          <h1 className="font-display text-2xl font-bold text-[var(--foreground)] sm:text-3xl">
             Witaj, {userName}!
           </h1>
-          <p className="text-sm text-[var(--muted-foreground)]">
+          <p className="mt-1 text-sm text-[var(--muted-foreground)]">
             Aby korzystać ze wspólnych potraw, kalendarza i listy zakupów, utwórz nową Rodzinę
             lub dołącz do istniejącej.
           </p>
@@ -116,10 +116,10 @@ export function OnboardingClient({
       <div className="grid gap-6 md:grid-cols-2">
         <Card className="flex flex-col justify-between">
           <CardHeader>
-            <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent)] text-[var(--primary)]">
+            <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--accent)] text-[var(--primary)] ring-1 ring-emerald-200/70">
               <Home className="h-5 w-5" aria-hidden="true" />
             </div>
-            <CardTitle>Utwórz nową Rodzinę</CardTitle>
+            <CardTitle className="font-display text-xl">Utwórz nową Rodzinę</CardTitle>
             <CardDescription>
               Zostaniesz właścicielem Rodziny i otrzymasz kod zaproszenia dla domowników.
             </CardDescription>
@@ -168,10 +168,10 @@ export function OnboardingClient({
 
         <Card className="flex flex-col justify-between">
           <CardHeader>
-            <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent)] text-[var(--primary)]">
+            <div className="mb-2 flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-50 text-amber-700 ring-1 ring-amber-200/70">
               <Users className="h-5 w-5" aria-hidden="true" />
             </div>
-            <CardTitle>Dołącz do Rodziny</CardTitle>
+            <CardTitle className="font-display text-xl">Dołącz do Rodziny</CardTitle>
             <CardDescription>
               Wpisz kod zaproszenia otrzymany od osoby, która założyła Waszą Rodzinę.
             </CardDescription>

@@ -5,9 +5,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Check,
   Clock,
   ExternalLink,
+  Minus,
   Pencil,
+  Plus,
+  RotateCcw,
   Sparkles,
   Trash2,
   Users,
@@ -17,7 +21,9 @@ import {
   INGREDIENT_UNIT_LABELS,
   SHOPPING_CATEGORY_LABELS,
 } from "@/lib/labels";
+import { DISH_CATEGORY_THEME } from "@/lib/ui-theme";
 import { isSafeHttpUrl } from "@/lib/url";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -40,12 +46,38 @@ interface DishDetailClientProps {
   initialDish: DishDto;
 }
 
+function formatScaledAmount(
+  amount: number,
+  displayServings: number,
+  defaultServings: number,
+): string {
+  const baseServings = Math.max(defaultServings, 1);
+  const scaled = (amount * displayServings) / baseServings;
+  const rounded = Math.round(scaled * 100) / 100;
+  return Number.isInteger(rounded)
+    ? String(rounded)
+    : rounded.toLocaleString("pl-PL", { maximumFractionDigits: 2 });
+}
+
 export function DishDetailClient({ initialDish }: DishDetailClientProps) {
   const router = useRouter();
   const [dish, setDish] = React.useState<DishDto>(initialDish);
   const [isEditing, setIsEditing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [successMessage, setSuccessMessage] = React.useState<string | null>(null);
+
+  // Local cooking-mode helpers (no DB mutations)
+  const [displayServings, setDisplayServings] = React.useState(
+    initialDish.defaultServings,
+  );
+  const [checkedIngredientKeys, setCheckedIngredientKeys] = React.useState<string[]>(
+    [],
+  );
+
+  React.useEffect(() => {
+    setDisplayServings(dish.defaultServings);
+    setCheckedIngredientKeys([]);
+  }, [dish.id, dish.defaultServings]);
 
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false);
   const [isDeleting, setIsDeleting] = React.useState(false);
@@ -59,6 +91,12 @@ export function DishDetailClient({ initialDish }: DishDetailClientProps) {
 
   const safeSourceUrl =
     dish.sourceUrl && isSafeHttpUrl(dish.sourceUrl) ? dish.sourceUrl : null;
+
+  function toggleIngredientChecked(key: string) {
+    setCheckedIngredientKeys((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+    );
+  }
 
   async function handleAiEnrich() {
     setError(null);
@@ -188,6 +226,14 @@ export function DishDetailClient({ initialDish }: DishDetailClientProps) {
   }
 
   const isMissingDetails = dish.ingredients.length === 0 || !dish.instructions;
+  const theme = DISH_CATEGORY_THEME[dish.category];
+  const CatIcon = theme.icon;
+  const instructionParagraphs = dish.instructions
+    ? dish.instructions
+        .split(/\n{2,}/)
+        .map((block) => block.trim())
+        .filter(Boolean)
+    : [];
 
   return (
     <div className="space-y-6">
@@ -202,7 +248,7 @@ export function DishDetailClient({ initialDish }: DishDetailClientProps) {
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
-            variant={isMissingDetails ? "default" : "secondary"}
+            variant={isMissingDetails ? "ai" : "secondary"}
             size="sm"
             disabled={isEnriching}
             onClick={handleAiEnrich}
@@ -246,23 +292,43 @@ export function DishDetailClient({ initialDish }: DishDetailClientProps) {
         </Alert>
       ) : null}
 
-      {/* Nagłówek potrawy */}
-      <Card>
-        <CardHeader className="space-y-3">
+      {/* Hero potrawy */}
+      <Card className={cn("overflow-hidden", theme.heroBgClass)}>
+        <div className={cn("h-1.5 w-full", theme.topBarClass)} />
+        <CardHeader className="space-y-3.5">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">{DISH_CATEGORY_LABELS[dish.category]}</Badge>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--secondary)] px-2.5 py-0.5 text-xs text-[var(--foreground)]">
+            <span
+              className={cn(
+                "flex h-8 w-8 shrink-0 items-center justify-center rounded-xl",
+                theme.iconWrapClass,
+              )}
+            >
+              <CatIcon className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <span
+              className={cn(
+                "inline-flex items-center rounded-full border px-3 py-0.5 text-xs font-semibold",
+                theme.badgeClass,
+              )}
+            >
+              {DISH_CATEGORY_LABELS[dish.category]}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--card)] px-2.5 py-0.5 text-xs font-medium tabular-nums text-[var(--foreground)]">
               <Users className="h-3.5 w-3.5 text-[var(--primary)]" aria-hidden="true" />
               {dish.defaultServings} porcji
             </span>
             {dish.prepTimeMinutes ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--secondary)] px-2.5 py-0.5 text-xs text-[var(--foreground)]">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--card)] px-2.5 py-0.5 text-xs font-medium tabular-nums text-[var(--foreground)]">
                 <Clock className="h-3.5 w-3.5 text-[var(--primary)]" aria-hidden="true" />
                 {dish.prepTimeMinutes} min
               </span>
             ) : null}
           </div>
-          <CardTitle className="text-2xl sm:text-3xl">{dish.name}</CardTitle>
+
+          <CardTitle className="font-display text-2xl font-bold leading-tight tracking-tight sm:text-4xl">
+            {dish.name}
+          </CardTitle>
+
           {dish.tags.length > 0 ? (
             <div className="flex flex-wrap gap-1.5">
               {dish.tags.map((tag) => (
@@ -272,15 +338,16 @@ export function DishDetailClient({ initialDish }: DishDetailClientProps) {
               ))}
             </div>
           ) : null}
+
           {safeSourceUrl ? (
             <div>
               <a
                 href={safeSourceUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--primary)] hover:underline"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-semibold text-[var(--primary)] shadow-2xs transition-colors hover:bg-[var(--accent)]"
               >
-                <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 Otwórz zewnętrzny link do przepisu
               </a>
             </div>
@@ -288,51 +355,167 @@ export function DishDetailClient({ initialDish }: DishDetailClientProps) {
         </CardHeader>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Składniki */}
-        <Card className="lg:col-span-1">
-          <CardHeader>
-            <CardTitle>Składniki ({dish.ingredients.length})</CardTitle>
-            <CardDescription>Dla {dish.defaultServings} porcji</CardDescription>
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Składniki + przelicznik porcji + checklista gotowania */}
+        <Card className="lg:col-span-5">
+          <CardHeader className="space-y-3 border-b border-[var(--border)]/70 pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle className="font-display text-xl">
+                  Składniki ({dish.ingredients.length})
+                </CardTitle>
+                <CardDescription>
+                  Kliknij składnik, aby odhaczyć podczas gotowania.
+                </CardDescription>
+              </div>
+              {checkedIngredientKeys.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => setCheckedIngredientKeys([])}
+                >
+                  Odznacz wszystko
+                </Button>
+              ) : null}
+            </div>
+
+            {dish.ingredients.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2">
+                <span className="text-xs font-semibold text-[var(--muted-foreground)]">
+                  Przelicz na porcje:
+                </span>
+                <div className="flex items-center gap-2">
+                  {displayServings !== dish.defaultServings ? (
+                    <button
+                      type="button"
+                      onClick={() => setDisplayServings(dish.defaultServings)}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[var(--primary)] hover:bg-[var(--accent)]"
+                      title={`Przywróć domyślne (${dish.defaultServings})`}
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      {dish.defaultServings}
+                    </button>
+                  ) : null}
+                  <div className="flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] p-0.5">
+                    <button
+                      type="button"
+                      aria-label="Zmniejsz liczbę porcji do przeliczenia"
+                      onClick={() =>
+                        setDisplayServings((prev) => Math.max(1, prev - 1))
+                      }
+                      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+                    >
+                      <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <span className="min-w-14 text-center text-xs font-bold tabular-nums text-[var(--foreground)]">
+                      {displayServings} porcji
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Zwiększ liczbę porcji do przeliczenia"
+                      onClick={() =>
+                        setDisplayServings((prev) => Math.min(30, prev + 1))
+                      }
+                      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </CardHeader>
-          <CardContent>
+
+          <CardContent className="pt-4">
             {dish.ingredients.length === 0 ? (
               <p className="text-sm text-[var(--muted-foreground)]">
                 Brak zapisanych składników. Użyj przycisku „Uzupełnij składniki i przepis” lub
                 edytuj potrawę.
               </p>
             ) : (
-              <ul className="space-y-2 text-sm">
-                {dish.ingredients.map((item, idx) => (
-                  <li
-                    key={item.id ?? `${item.name}-${idx}`}
-                    className="flex items-start justify-between gap-2 border-b border-[var(--border)]/60 pb-2 last:border-b-0 last:pb-0"
-                  >
-                    <div>
-                      <p className="font-medium text-[var(--foreground)]">{item.name}</p>
-                      <p className="text-xs text-[var(--muted-foreground)]">
-                        {SHOPPING_CATEGORY_LABELS[item.shoppingCategory]}
-                      </p>
-                    </div>
-                    <span className="shrink-0 font-medium text-[var(--foreground)]">
-                      {item.amount} {INGREDIENT_UNIT_LABELS[item.unit]}
-                    </span>
-                  </li>
-                ))}
+              <ul className="space-y-1.5 text-sm">
+                {dish.ingredients.map((item, idx) => {
+                  const itemKey = item.id ?? `${item.name}-${idx}`;
+                  const isChecked = checkedIngredientKeys.includes(itemKey);
+
+                  return (
+                    <li key={itemKey}>
+                      <button
+                        type="button"
+                        onClick={() => toggleIngredientChecked(itemKey)}
+                        className={cn(
+                          "flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition-all",
+                          isChecked
+                            ? "border-[var(--border)]/60 bg-[var(--surface-subtle)]/70 opacity-60"
+                            : "border-[var(--border)]/80 bg-[var(--card)] hover:border-stone-300",
+                        )}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors",
+                              isChecked
+                                ? "border-[var(--primary)] bg-[var(--primary)] text-white"
+                                : "border-stone-300 bg-white",
+                            )}
+                          >
+                            {isChecked ? <Check className="h-3.5 w-3.5" /> : null}
+                          </span>
+                          <div className="min-w-0">
+                            <p
+                              className={cn(
+                                "font-medium",
+                                isChecked
+                                  ? "text-[var(--muted-foreground)] line-through"
+                                  : "text-[var(--foreground)]",
+                              )}
+                            >
+                              {item.name}
+                            </p>
+                            <p className="text-[11px] text-[var(--muted-foreground)]">
+                              {SHOPPING_CATEGORY_LABELS[item.shoppingCategory]}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="shrink-0 rounded-lg bg-[var(--surface-subtle)] px-2 py-1 text-xs font-semibold tabular-nums text-[var(--foreground)]">
+                          {formatScaledAmount(
+                            item.amount,
+                            displayServings,
+                            dish.defaultServings,
+                          )}{" "}
+                          {INGREDIENT_UNIT_LABELS[item.unit]}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </CardContent>
         </Card>
 
         {/* Przepis */}
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Sposób przygotowania</CardTitle>
+        <Card className="lg:col-span-7">
+          <CardHeader className="border-b border-[var(--border)]/70 pb-4">
+            <CardTitle className="font-display text-xl">Sposób przygotowania</CardTitle>
+            <CardDescription>
+              Czytelny podgląd kroków podczas gotowania w kuchni.
+            </CardDescription>
           </CardHeader>
-          <CardContent>
-            {dish.instructions ? (
-              <div className="whitespace-pre-line text-sm leading-relaxed text-[var(--foreground)]">
-                {dish.instructions}
+          <CardContent className="pt-5">
+            {instructionParagraphs.length > 0 ? (
+              <div className="space-y-4">
+                {instructionParagraphs.map((paragraph, idx) => (
+                  <p
+                    key={`step-${idx}`}
+                    className="whitespace-pre-line text-[15px] leading-7 text-[var(--foreground)]"
+                  >
+                    {paragraph}
+                  </p>
+                ))}
               </div>
             ) : (
               <p className="text-sm text-[var(--muted-foreground)]">

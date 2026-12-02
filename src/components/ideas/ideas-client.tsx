@@ -8,12 +8,17 @@ import {
   BookmarkPlus,
   CalendarPlus,
   ChefHat,
+  ChevronDown,
+  ChevronUp,
   Clock,
   ExternalLink,
   Globe,
   RefreshCw,
+  Refrigerator,
+  SlidersHorizontal,
   Sparkles,
   Users,
+  Wand2,
 } from "lucide-react";
 import {
   COOKING_METHOD_OPTIONS,
@@ -24,7 +29,9 @@ import {
   MEAL_SLOT_LABELS,
   MEAL_SLOT_ORDER,
 } from "@/lib/labels";
+import { DISH_CATEGORY_THEME } from "@/lib/ui-theme";
 import { isSafeHttpUrl } from "@/lib/url";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -38,10 +45,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Dialog } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { IngredientDto } from "@/components/dishes/types";
 
 type IdeasMode = "INGREDIENTS" | "TASTE_DISCOVERY";
@@ -136,6 +143,7 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
   );
   const [useWebSearch, setUseWebSearch] = React.useState(false);
 
+  const [filtersExpanded, setFiltersExpanded] = React.useState(true);
   const [isLoading, setIsLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [ideas, setIdeas] = React.useState<IdeaItemDto[]>([]);
@@ -211,6 +219,7 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
       setWebSearchFallbackUsed(Boolean(data.webSearchFallbackUsed));
       setUsedModel(data.model ?? null);
       setSavedDishIds({});
+      setFiltersExpanded(false);
 
       const newTitles = data.ideas.map((item) => item.name);
       setSeenTitles((prev) => {
@@ -339,224 +348,316 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
     }
   }
 
+  const filterSummaryParts = React.useMemo(() => {
+    const parts: string[] = [
+      mode === "INGREDIENTS" ? "Ze składników" : "Pod Twój gust",
+    ];
+    if (mealType !== "ANY") {
+      parts.push(DISH_CATEGORY_LABELS[mealType as DishCategory] ?? mealType);
+    }
+    if (maxPrepTime) {
+      parts.push(`do ${maxPrepTime} min`);
+    }
+    if (cuisine) {
+      parts.push(`kuchnia ${cuisine.toLowerCase()}`);
+    }
+    return parts;
+  }, [mode, mealType, maxPrepTime, cuisine]);
+
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-[var(--foreground)]">
+        <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--foreground)] sm:text-3xl">
           Generator Pomysłów AI
         </h1>
-        <p className="text-sm text-[var(--muted-foreground)]">
+        <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
           Nie wiesz co ugotować? Wykorzystaj składniki z lodówki lub pozwól AI zaproponować
           coś pod Twój gust i czas.
         </p>
       </div>
 
-      {/* Formularz trybów i filtrów */}
-      <Card>
-        <CardHeader className="space-y-4">
-          <div className="grid grid-cols-1 gap-2 rounded-xl bg-[var(--secondary)] p-1 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => setMode("INGREDIENTS")}
-              className={`cursor-pointer rounded-lg px-4 py-2.5 text-sm font-medium transition-colors ${
-                mode === "INGREDIENTS"
-                  ? "bg-[var(--card)] text-[var(--foreground)] shadow-xs"
-                  : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              }`}
-            >
-              Mam składniki / na co mam ochotę
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("TASTE_DISCOVERY")}
-              className={`cursor-pointer rounded-lg px-4 py-2.5 text-sm font-medium transition-colors ${
-                mode === "TASTE_DISCOVERY"
-                  ? "bg-[var(--card)] text-[var(--foreground)] shadow-xs"
-                  : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              }`}
-            >
-              Zaproponuj coś, co mi posmakuje
-            </button>
-          </div>
-        </CardHeader>
-
-        <CardContent className="space-y-5">
-          {mode === "INGREDIENTS" ? (
-            <div className="space-y-1.5">
-              <Label htmlFor="ideas-ingredients">
-                Składniki w lodówce / na co mam ochotę
-              </Label>
-              <Textarea
-                id="ideas-ingredients"
-                rows={3}
-                maxLength={500}
-                value={ingredientsOrCraving}
-                onChange={(event) => setIngredientsOrCraving(event.target.value)}
-                placeholder="Np. pierś z kurczaka, cukinia, śmietanka, ryż albo coś rozgrzewającego z pomidorami..."
-              />
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="ideas-difficulty">Poziom skomplikowania</Label>
-                  <Select
-                    id="ideas-difficulty"
-                    value={difficulty}
-                    onChange={(event) => setDifficulty(event.target.value)}
-                  >
-                    {DIFFICULTY_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="ideas-method">Sposób przyrządzania</Label>
-                  <Select
-                    id="ideas-method"
-                    value={cookingMethod}
-                    onChange={(event) => setCookingMethod(event.target.value)}
-                  >
-                    {COOKING_METHOD_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
+      {/* Zwijany pasek podsumowania filtrów (pojawia się po wygenerowaniu wyników) */}
+      {!filtersExpanded && ideas.length > 0 ? (
+        <Card className="border-emerald-200/80 bg-[var(--accent)]/40">
+          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-white text-[var(--primary)] ring-1 ring-emerald-200/80">
+                <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-emerald-900">
+                  Aktywne kryteria
+                </p>
+                <p className="text-sm font-medium text-[var(--foreground)]">
+                  {filterSummaryParts.join(" · ")}
+                </p>
               </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setFiltersExpanded(true)}
+              >
+                Zmień kryteria
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                variant="ai"
+                size="sm"
+                disabled={isLoading}
+                onClick={() => runGeneration(true)}
+              >
+                <RefreshCw
+                  className={cn("h-4 w-4", isLoading && "animate-spin")}
+                  aria-hidden="true"
+                />
+                Wyszukaj inne
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
-              <div className="flex items-start justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/40 p-4">
-                <div className="space-y-1">
-                  <Label htmlFor="ideas-taste-switch" className="text-sm font-semibold">
-                    Bazuj na moich smakach (z domowej bazy potraw)
-                  </Label>
-                  <p className="text-xs text-[var(--muted-foreground)]">
-                    {familyDishCount > 0
-                      ? `AI przeanalizuje zapisane potrawy Rodziny (${familyDishCount}) i zaproponuje nowe dania o podobnym profilu smakowym.`
-                      : "Dodaj najpierw co najmniej 1 potrawę do bazy, aby włączyć dopasowanie do smaków Rodziny."}
-                  </p>
-                </div>
-                <Switch
-                  id="ideas-taste-switch"
-                  checked={familyDishCount > 0 && useFamilyTasteProfile}
-                  disabled={familyDishCount === 0}
-                  onCheckedChange={setUseFamilyTasteProfile}
+      {/* Formularz trybów i filtrów */}
+      {filtersExpanded ? (
+        <Card>
+          <CardHeader className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                Wybierz tryb inspiracji
+              </span>
+              {ideas.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setFiltersExpanded(false)}
+                  className="h-7 px-2 text-xs"
+                >
+                  Zwiń filtry
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+              ) : null}
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 rounded-2xl bg-[var(--secondary)] p-1.5 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setMode("INGREDIENTS")}
+                className={cn(
+                  "flex cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all",
+                  mode === "INGREDIENTS"
+                    ? "bg-[var(--card)] text-[var(--foreground)] shadow-xs"
+                    : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
+                )}
+              >
+                <Refrigerator className="h-4 w-4 text-[var(--primary)]" aria-hidden="true" />
+                Mam składniki / ochotę
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("TASTE_DISCOVERY")}
+                className={cn(
+                  "flex cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all",
+                  mode === "TASTE_DISCOVERY"
+                    ? "bg-[var(--card)] text-[var(--foreground)] shadow-xs"
+                    : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
+                )}
+              >
+                <Wand2 className="h-4 w-4 text-[var(--primary)]" aria-hidden="true" />
+                Zaproponuj coś, co mi posmakuje
+              </button>
+            </div>
+          </CardHeader>
+
+          <CardContent className="space-y-5">
+            {mode === "INGREDIENTS" ? (
+              <div className="space-y-1.5">
+                <Label htmlFor="ideas-ingredients">
+                  Składniki w lodówce / na co mam ochotę
+                </Label>
+                <Textarea
+                  id="ideas-ingredients"
+                  rows={3}
+                  maxLength={500}
+                  value={ingredientsOrCraving}
+                  onChange={(event) => setIngredientsOrCraving(event.target.value)}
+                  placeholder="Np. pierś z kurczaka, cukinia, śmietanka, ryż albo coś rozgrzewającego z pomidorami..."
                 />
               </div>
-            </div>
-          )}
+            ) : (
+              <div className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ideas-difficulty">Poziom skomplikowania</Label>
+                    <Select
+                      id="ideas-difficulty"
+                      value={difficulty}
+                      onChange={(event) => setDifficulty(event.target.value)}
+                    >
+                      {DIFFICULTY_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
 
-          {/* Wspólne filtry */}
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="ideas-meal-type">Typ posiłku</Label>
-              <Select
-                id="ideas-meal-type"
-                value={mealType}
-                onChange={(event) => setMealType(event.target.value)}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ideas-method">Sposób przyrządzania</Label>
+                    <Select
+                      id="ideas-method"
+                      value={cookingMethod}
+                      onChange={(event) => setCookingMethod(event.target.value)}
+                    >
+                      {COOKING_METHOD_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="flex items-start justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface-subtle)]/70 p-4">
+                  <div className="space-y-1">
+                    <Label htmlFor="ideas-taste-switch" className="text-sm font-semibold">
+                      Bazuj na moich smakach (z domowej bazy potraw)
+                    </Label>
+                    <p className="text-xs text-[var(--muted-foreground)]">
+                      {familyDishCount > 0
+                        ? `AI przeanalizuje zapisane potrawy Rodziny (${familyDishCount}) i zaproponuje nowe dania o podobnym profilu smakowym.`
+                        : "Dodaj najpierw co najmniej 1 potrawę do bazy, aby włączyć dopasowanie do smaków Rodziny."}
+                    </p>
+                  </div>
+                  <Switch
+                    id="ideas-taste-switch"
+                    checked={familyDishCount > 0 && useFamilyTasteProfile}
+                    disabled={familyDishCount === 0}
+                    onCheckedChange={setUseFamilyTasteProfile}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Wspólne filtry */}
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="ideas-meal-type">Typ posiłku</Label>
+                <Select
+                  id="ideas-meal-type"
+                  value={mealType}
+                  onChange={(event) => setMealType(event.target.value)}
+                >
+                  <option value="ANY">Dowolny</option>
+                  {(Object.keys(DISH_CATEGORY_LABELS) as DishCategory[]).map((cat) => (
+                    <option key={cat} value={cat}>
+                      {DISH_CATEGORY_LABELS[cat]}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="ideas-max-time">Maks. czas przygotowania</Label>
+                <Select
+                  id="ideas-max-time"
+                  value={maxPrepTime}
+                  onChange={(event) => setMaxPrepTime(event.target.value)}
+                >
+                  {PREP_TIME_OPTIONS.map((opt) => (
+                    <option key={opt.value || "any"} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="ideas-cuisine">Kuchnia (opcjonalnie)</Label>
+                <Select
+                  id="ideas-cuisine"
+                  value={cuisine}
+                  onChange={(event) => setCuisine(event.target.value)}
+                >
+                  {CUISINE_PRESETS.map((preset) => (
+                    <option key={preset || "any"} value={preset}>
+                      {preset || "Dowolna"}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Dieta / ograniczenia</Label>
+              <div className="flex flex-wrap gap-2">
+                {DIET_OPTIONS.map((diet) => {
+                  const isSelected = diets.includes(diet.value);
+                  return (
+                    <button
+                      key={diet.value}
+                      type="button"
+                      onClick={() => toggleDiet(diet.value)}
+                      className={cn(
+                        "cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors",
+                        isSelected
+                          ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--accent-foreground)]"
+                          : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)]",
+                      )}
+                    >
+                      {diet.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-start justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface-subtle)]/70 p-4">
+              <div className="space-y-1">
+                <Label
+                  htmlFor="ideas-web-search"
+                  className="flex items-center gap-1.5 text-sm font-semibold"
+                >
+                  <Globe className="h-4 w-4 text-[var(--primary)]" aria-hidden="true" />
+                  Szukaj konkretnych przepisów w internecie (Web Search)
+                </Label>
+                <p className="text-xs text-[var(--muted-foreground)]">
+                  Domyślnie wyłączone. Gdy włączone, AI spróbuje dołączyć bezpośrednie linki do
+                  przepisów (z bezpiecznym fallbackiem, jeśli wybrany model nie wspiera wyszukiwania).
+                </p>
+              </div>
+              <Switch
+                id="ideas-web-search"
+                checked={useWebSearch}
+                onCheckedChange={setUseWebSearch}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                variant="ai"
+                size="lg"
+                disabled={isLoading}
+                onClick={() => runGeneration(false)}
+                className="w-full sm:w-auto"
               >
-                <option value="ANY">Dowolny</option>
-                {(Object.keys(DISH_CATEGORY_LABELS) as DishCategory[]).map((cat) => (
-                  <option key={cat} value={cat}>
-                    {DISH_CATEGORY_LABELS[cat]}
-                  </option>
-                ))}
-              </Select>
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                {isLoading ? "Szukanie pomysłów..." : "Wygeneruj 5 pomysłów"}
+              </Button>
+              {usedModel ? (
+                <span className="text-xs text-[var(--muted-foreground)]">
+                  Model: <code className="font-mono">{usedModel}</code>
+                </span>
+              ) : null}
             </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="ideas-max-time">Maks. czas przygotowania</Label>
-              <Select
-                id="ideas-max-time"
-                value={maxPrepTime}
-                onChange={(event) => setMaxPrepTime(event.target.value)}
-              >
-                {PREP_TIME_OPTIONS.map((opt) => (
-                  <option key={opt.value || "any"} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="ideas-cuisine">Kuchnia (opcjonalnie)</Label>
-              <Select
-                id="ideas-cuisine"
-                value={cuisine}
-                onChange={(event) => setCuisine(event.target.value)}
-              >
-                {CUISINE_PRESETS.map((preset) => (
-                  <option key={preset || "any"} value={preset}>
-                    {preset || "Dowolna"}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label>Dieta / ograniczenia</Label>
-            <div className="flex flex-wrap gap-2">
-              {DIET_OPTIONS.map((diet) => {
-                const isSelected = diets.includes(diet.value);
-                return (
-                  <button
-                    key={diet.value}
-                    type="button"
-                    onClick={() => toggleDiet(diet.value)}
-                    className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                      isSelected
-                        ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--accent-foreground)]"
-                        : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
-                    }`}
-                  >
-                    {diet.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex items-start justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/40 p-4">
-            <div className="space-y-1">
-              <Label htmlFor="ideas-web-search" className="flex items-center gap-1.5 text-sm font-semibold">
-                <Globe className="h-4 w-4 text-[var(--primary)]" aria-hidden="true" />
-                Szukaj konkretnych przepisów w internecie (Web Search)
-              </Label>
-              <p className="text-xs text-[var(--muted-foreground)]">
-                Domyślnie wyłączone. Gdy włączone, AI spróbuje dołączyć bezpośrednie linki do
-                przepisów (z bezpiecznym fallbackiem, jeśli wybrany model nie wspiera wyszukiwania).
-              </p>
-            </div>
-            <Switch
-              id="ideas-web-search"
-              checked={useWebSearch}
-              onCheckedChange={setUseWebSearch}
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              type="button"
-              disabled={isLoading}
-              onClick={() => runGeneration(false)}
-            >
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
-              {isLoading ? "Szukanie pomysłów..." : "Wygeneruj 5 pomysłów"}
-            </Button>
-            {usedModel ? (
-              <span className="text-xs text-[var(--muted-foreground)]">
-                Model: <code className="font-mono">{usedModel}</code>
-              </span>
-            ) : null}
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {error ? (
         <Alert variant="destructive">
@@ -585,8 +686,35 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
         </Alert>
       ) : null}
 
+      {/* Skeleton ładowania AI */}
+      {isLoading ? (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2 text-sm font-medium text-[var(--muted-foreground)]">
+            <Sparkles className="h-4 w-4 animate-pulse text-[var(--primary)]" aria-hidden="true" />
+            AI dobiera 5 propozycji dla Waszej Rodziny...
+          </div>
+          <div className="grid gap-5 lg:grid-cols-2">
+            {[0, 1, 2, 3].map((idx) => (
+              <Card key={idx} className="overflow-hidden">
+                <Skeleton className="h-1.5 w-full rounded-none" />
+                <div className="space-y-4 p-6">
+                  <div className="flex gap-2">
+                    <Skeleton className="h-6 w-24 rounded-full" />
+                    <Skeleton className="h-6 w-16 rounded-full" />
+                    <Skeleton className="h-6 w-20 rounded-full" />
+                  </div>
+                  <Skeleton className="h-7 w-3/4" />
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-24 w-full" />
+                </div>
+              </Card>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       {/* Lista 5 propozycji */}
-      {ideas.length > 0 ? (
+      {!isLoading && ideas.length > 0 ? (
         <div className="space-y-5">
           <div className="grid gap-5 lg:grid-cols-2">
             {ideas.map((idea, index) => {
@@ -596,119 +724,138 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
                 idea.verifiedSourceUrl && isSafeHttpUrl(idea.verifiedSourceUrl)
                   ? idea.verifiedSourceUrl
                   : null;
+              const catTheme = DISH_CATEGORY_THEME[idea.category];
+              const CatIcon = catTheme.icon;
 
               return (
-                <Card key={`${idea.name}-${index}`} className="flex flex-col justify-between">
-                  <CardHeader className="space-y-2.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="secondary">
-                        {DISH_CATEGORY_LABELS[idea.category]}
-                      </Badge>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--secondary)] px-2.5 py-0.5 text-xs text-[var(--foreground)]">
-                        <Clock className="h-3.5 w-3.5 text-[var(--primary)]" aria-hidden="true" />
-                        {idea.prepTimeMinutes} min
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--secondary)] px-2.5 py-0.5 text-xs text-[var(--foreground)]">
-                        <Users className="h-3.5 w-3.5 text-[var(--primary)]" aria-hidden="true" />
-                        {idea.defaultServings} porcje
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--secondary)] px-2.5 py-0.5 text-xs text-[var(--foreground)]">
-                        <ChefHat className="h-3.5 w-3.5 text-[var(--primary)]" aria-hidden="true" />
-                        {idea.difficultyLabel}
-                      </span>
-                    </div>
-
-                    <CardTitle className="text-xl">{idea.name}</CardTitle>
-                    <CardDescription className="text-sm text-[var(--foreground)]/85">
-                      {idea.description}
-                    </CardDescription>
-
-                    {idea.matchReason ? (
-                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
-                        <span className="font-semibold">Dopasowanie do Waszych smaków: </span>
-                        {idea.matchReason}
+                <Card
+                  key={`${idea.name}-${index}`}
+                  className="flex flex-col justify-between overflow-hidden"
+                >
+                  <div>
+                    <div className={cn("h-1.5 w-full", catTheme.topBarClass)} />
+                    <CardHeader className="space-y-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+                            catTheme.badgeClass,
+                          )}
+                        >
+                          <CatIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                          {DISH_CATEGORY_LABELS[idea.category]}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-xs font-medium tabular-nums text-[var(--foreground)]">
+                          <Clock className="h-3.5 w-3.5 text-[var(--primary)]" aria-hidden="true" />
+                          {idea.prepTimeMinutes} min
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-xs font-medium tabular-nums text-[var(--foreground)]">
+                          <Users className="h-3.5 w-3.5 text-[var(--primary)]" aria-hidden="true" />
+                          {idea.defaultServings} porcje
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-xs font-medium text-[var(--foreground)]">
+                          <ChefHat className="h-3.5 w-3.5 text-[var(--primary)]" aria-hidden="true" />
+                          {idea.difficultyLabel}
+                        </span>
                       </div>
-                    ) : null}
-                  </CardHeader>
 
-                  <CardContent className="space-y-4">
-                    <div>
-                      <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-                        Składniki ({idea.ingredients.length})
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {idea.ingredients.map((ing, ingIdx) => (
-                          <span
-                            key={`${ing.name}-${ingIdx}`}
-                            className="rounded-md bg-[var(--secondary)] px-2 py-1 text-xs text-[var(--foreground)]"
-                          >
-                            {ing.name} ({ing.amount} {INGREDIENT_UNIT_LABELS[ing.unit]})
-                          </span>
-                        ))}
+                      <CardTitle className="font-display text-xl font-bold leading-snug sm:text-2xl">
+                        {idea.name}
+                      </CardTitle>
+                      <CardDescription className="text-sm leading-relaxed text-[var(--foreground)]/85">
+                        {idea.description}
+                      </CardDescription>
+
+                      {idea.matchReason ? (
+                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/90 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-950">
+                          <span className="font-semibold">Dopasowanie do Waszych smaków: </span>
+                          {idea.matchReason}
+                        </div>
+                      ) : null}
+                    </CardHeader>
+
+                    <CardContent className="space-y-4">
+                      <div>
+                        <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                          Składniki ({idea.ingredients.length})
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {idea.ingredients.map((ing, ingIdx) => (
+                            <span
+                              key={`${ing.name}-${ingIdx}`}
+                              className="rounded-lg border border-[var(--border)]/70 bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--foreground)]"
+                            >
+                              {ing.name}{" "}
+                              <span className="tabular-nums text-[var(--muted-foreground)]">
+                                ({ing.amount} {INGREDIENT_UNIT_LABELS[ing.unit]})
+                              </span>
+                            </span>
+                          ))}
+                        </div>
                       </div>
-                    </div>
 
-                    <div>
-                      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-                        Skrócony przepis
-                      </p>
-                      <div className="max-h-40 overflow-y-auto whitespace-pre-line rounded-lg border border-[var(--border)] bg-[var(--secondary)]/30 p-3 text-xs leading-relaxed text-[var(--foreground)]">
-                        {idea.instructions}
+                      <div>
+                        <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                          Skrócony przepis
+                        </p>
+                        <div className="max-h-44 overflow-y-auto whitespace-pre-line rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]/60 p-3.5 text-xs leading-relaxed text-[var(--foreground)]">
+                          {idea.instructions}
+                        </div>
                       </div>
-                    </div>
 
-                    {/* Hybrydowe linki do przepisów */}
-                    <div className="space-y-1.5">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-                        Znajdź inspiracje i przepisy
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        {safeDirectUrl ? (
+                      {/* Hybrydowe linki do przepisów */}
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                          Znajdź inspiracje i przepisy
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {safeDirectUrl ? (
+                            <a
+                              href={safeDirectUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100"
+                            >
+                              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                              Bezpośredni przepis
+                            </a>
+                          ) : null}
                           <a
-                            href={safeDirectUrl}
+                            href={idea.searchLinks.google}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-900 hover:bg-emerald-100"
+                            className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)]"
                           >
                             <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                            Bezpośredni przepis
+                            Google
                           </a>
-                        ) : null}
-                        <a
-                          href={idea.searchLinks.google}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]"
-                        >
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                          Google
-                        </a>
-                        <a
-                          href={idea.searchLinks.kwestiaSmaku}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]"
-                        >
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                          Kwestia Smaku
-                        </a>
-                        <a
-                          href={idea.searchLinks.aniaGotuje}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]"
-                        >
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                          AniaGotuje
-                        </a>
+                          <a
+                            href={idea.searchLinks.kwestiaSmaku}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)]"
+                          >
+                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                            Kwestia Smaku
+                          </a>
+                          <a
+                            href={idea.searchLinks.aniaGotuje}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)]"
+                          >
+                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                            AniaGotuje
+                          </a>
+                        </div>
                       </div>
-                    </div>
-                  </CardContent>
+                    </CardContent>
+                  </div>
 
-                  <CardFooter className="flex flex-wrap gap-2 border-t border-[var(--border)] pt-4">
+                  <CardFooter className="grid grid-cols-1 gap-2 border-t border-[var(--border)] pt-4 sm:grid-cols-2">
                     {savedId ? (
-                      <Link href={`/dishes/${savedId}`}>
-                        <Button type="button" variant="secondary" size="sm">
+                      <Link href={`/dishes/${savedId}`} className="w-full">
+                        <Button type="button" variant="secondary" size="sm" className="w-full">
                           <BookmarkCheck className="h-4 w-4 text-emerald-700" aria-hidden="true" />
                           Zapisano (otwórz)
                         </Button>
@@ -720,6 +867,7 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
                         size="sm"
                         disabled={isSaving}
                         onClick={() => handleSaveDishClick(index)}
+                        className="w-full"
                       >
                         <BookmarkPlus className="h-4 w-4" aria-hidden="true" />
                         {isSaving ? "Zapisywanie..." : "Zapisz do bazy potraw"}
@@ -731,6 +879,7 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
                       size="sm"
                       disabled={isSaving}
                       onClick={() => openCalendarModal(index)}
+                      className="w-full"
                     >
                       <CalendarPlus className="h-4 w-4" aria-hidden="true" />
                       Dodaj do kalendarza
@@ -755,7 +904,7 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
                       href={src.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--secondary)]/50 px-2.5 py-1 text-xs text-[var(--primary)] hover:underline"
+                      className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1.5 text-xs text-[var(--primary)] hover:underline"
                     >
                       <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
                       <span className="max-w-xs truncate">{src.title}</span>
@@ -774,7 +923,7 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
               onClick={() => runGeneration(true)}
             >
               <RefreshCw
-                className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`}
+                className={cn("h-4 w-4", isLoading && "animate-spin")}
                 aria-hidden="true"
               />
               {isLoading ? "Wyszukiwanie innych..." : "Wyszukaj inne"}

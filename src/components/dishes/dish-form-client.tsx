@@ -306,7 +306,7 @@ export function DishFormClient({
         <Card>
           <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <CardTitle>
+              <CardTitle className="font-display text-2xl font-bold">
                 {mode === "create" ? "Nowa potrawa" : `Edycja: ${initialDish?.name ?? ""}`}
               </CardTitle>
               <CardDescription>
@@ -316,7 +316,7 @@ export function DishFormClient({
             </div>
             <Button
               type="button"
-              variant="secondary"
+              variant="ai"
               disabled={isEnriching || name.trim().length < 2}
               onClick={handleAiEnrich}
             >

@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { FAMILY_ROLE_LABELS } from "@/lib/labels";
+import { getUserInitials } from "@/lib/ui-theme";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -367,10 +368,10 @@ export function FamilySettingsClient({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-[var(--foreground)]">
+        <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--foreground)] sm:text-3xl">
           Rodzina i Ustawienia AI
         </h1>
-        <p className="text-sm text-[var(--muted-foreground)]">
+        <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
           Zarządzaj domownikami, kodem zaproszenia oraz modelem AI używanym przez Waszą Rodzinę.
         </p>
       </div>
@@ -378,13 +379,17 @@ export function FamilySettingsClient({
       {/* Sekcja Rodziny */}
       <Card>
         <CardHeader>
-          <div className="flex items-center gap-2">
-            <Users className="h-5 w-5 text-[var(--primary)]" aria-hidden="true" />
-            <CardTitle>Informacje o Rodzinie</CardTitle>
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent)] text-[var(--primary)] ring-1 ring-emerald-200/70">
+              <Users className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <CardTitle className="font-display text-xl">Informacje o Rodzinie</CardTitle>
+              <CardDescription>
+                Wspólna przestrzeń do planowania posiłków, przechowywania przepisów i listy zakupów.
+              </CardDescription>
+            </div>
           </div>
-          <CardDescription>
-            Wspólna przestrzeń do planowania posiłków, przechowywania przepisów i listy zakupów.
-          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           {familyStatus ? (
@@ -418,10 +423,10 @@ export function FamilySettingsClient({
           )}
 
           {isOwner && inviteCode ? (
-            <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/50 p-4">
+            <div className="space-y-2 rounded-2xl border border-emerald-200/70 bg-[var(--accent)]/40 p-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <p className="text-sm font-medium text-[var(--foreground)]">
+                  <p className="text-sm font-semibold text-[var(--foreground)]">
                     Kod zaproszenia dla domowników
                   </p>
                   <p className="text-xs text-[var(--muted-foreground)]">
@@ -430,7 +435,7 @@ export function FamilySettingsClient({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <code className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 font-mono text-sm font-semibold tracking-wider text-[var(--foreground)]">
+                  <code className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 font-mono text-base font-bold tracking-widest text-[var(--foreground)] shadow-2xs">
                     {inviteCode}
                   </code>
                   <Button variant="outline" size="sm" onClick={handleCopyInviteCode}>
@@ -464,7 +469,7 @@ export function FamilySettingsClient({
             <h3 className="text-sm font-semibold text-[var(--foreground)]">
               Członkowie Rodziny ({members.length})
             </h3>
-            <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
+            <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--card)]">
               {members.map((member) => {
                 const isSelf = member.id === initialData.currentUser.id;
                 const roleLabel = member.role ? FAMILY_ROLE_LABELS[member.role] : "Członek";
@@ -473,19 +478,27 @@ export function FamilySettingsClient({
                     key={member.id}
                     className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-[var(--foreground)]">
-                          {member.name}
-                        </span>
-                        <Badge variant={member.role === "OWNER" ? "default" : "secondary"}>
-                          {roleLabel}
-                        </Badge>
-                        {isSelf ? <Badge variant="outline">Ty</Badge> : null}
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div
+                        aria-hidden="true"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-800 ring-1 ring-emerald-200/80"
+                      >
+                        {getUserInitials(member.name)}
                       </div>
-                      <p className="truncate text-xs text-[var(--muted-foreground)]">
-                        {member.email}
-                      </p>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-[var(--foreground)]">
+                            {member.name}
+                          </span>
+                          <Badge variant={member.role === "OWNER" ? "default" : "secondary"}>
+                            {roleLabel}
+                          </Badge>
+                          {isSelf ? <Badge variant="outline">Ty</Badge> : null}
+                        </div>
+                        <p className="truncate text-xs text-[var(--muted-foreground)]">
+                          {member.email}
+                        </p>
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -523,14 +536,18 @@ export function FamilySettingsClient({
       {/* Sekcja Ustawienia AI */}
       <Card>
         <CardHeader>
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-[var(--primary)]" aria-hidden="true" />
-            <CardTitle>Ustawienia AI</CardTitle>
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-50 to-teal-50 text-[var(--primary)] ring-1 ring-emerald-200/70">
+              <Sparkles className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <CardTitle className="font-display text-xl">Ustawienia AI</CardTitle>
+              <CardDescription>
+                Dynamiczny wybór modelu OpenAI (Responses API) używanego do przepisów, pomysłów i
+                automatycznego planera tygodnia.
+              </CardDescription>
+            </div>
           </div>
-          <CardDescription>
-            Dynamiczny wybór modelu OpenAI (Responses API) używanego do przepisów, pomysłów i
-            automatycznego planera tygodnia.
-          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           {aiStatus ? (
@@ -625,10 +642,11 @@ export function FamilySettingsClient({
                 </Button>
                 <Button
                   type="button"
-                  variant="secondary"
+                  variant="ai"
                   disabled={isTestingAi}
                   onClick={handleTestAiConnection}
                 >
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
                   {isTestingAi ? "Testowanie..." : "Testuj połączenie z AI"}
                 </Button>
               </div>

@@ -12,7 +12,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
         ref={ref}
         aria-invalid={hasError || undefined}
         className={cn(
-          "flex h-10 w-full rounded-lg border bg-[var(--card)] px-3 py-2 text-sm text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50",
+          "flex h-11 w-full rounded-xl border bg-[var(--card)] px-3.5 py-2 text-base text-[var(--foreground)] transition-colors focus-visible:border-[var(--primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/25 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm",
           hasError ? "border-[var(--destructive)]" : "border-[var(--input)]",
           className,
         )}

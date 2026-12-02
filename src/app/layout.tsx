@@ -1,6 +1,19 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin", "latin-ext"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const fraunces = Fraunces({
+  subsets: ["latin", "latin-ext"],
+  variable: "--font-display",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: {
@@ -41,8 +54,11 @@ interface RootLayoutProps {
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
-    <html lang="pl">
-      <body className="min-h-dvh bg-[var(--background)] text-[var(--foreground)] antialiased">
+    <html
+      lang="pl"
+      className={`${plusJakartaSans.variable} ${fraunces.variable}`}
+    >
+      <body className="min-h-dvh bg-[var(--background)] font-sans text-[var(--foreground)] antialiased selection:bg-emerald-100 selection:text-emerald-950">
         {children}
       </body>
     </html>

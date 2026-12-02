@@ -4,11 +4,14 @@ import * as React from "react";
 import Link from "next/link";
 import type { MealSlot } from "@prisma/client";
 import {
+  CalendarPlus,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Copy,
   Minus,
   Plus,
+  ShoppingCart,
   Sparkles,
   Trash2,
 } from "lucide-react";
@@ -26,6 +29,8 @@ import {
   MEAL_SLOT_LABELS,
   MEAL_SLOT_ORDER,
 } from "@/lib/labels";
+import { MEAL_SLOT_THEME } from "@/lib/ui-theme";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -35,6 +40,7 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Dialog } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
 import { AutoPlannerDialog } from "@/components/plan/auto-planner-dialog";
 import type {
   DishOptionDto,
@@ -56,6 +62,18 @@ function sortEntriesBySlot(entries: MealPlanEntryDto[]): MealPlanEntryDto[] {
   return [...entries].sort(
     (a, b) => MEAL_SLOT_ORDER.indexOf(a.slot) - MEAL_SLOT_ORDER.indexOf(b.slot),
   );
+}
+
+function formatEntriesCountLabel(count: number): string {
+  if (count === 1) {
+    return "1 posiłek";
+  }
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return `${count} posiłki`;
+  }
+  return `${count} posiłków`;
 }
 
 export function PlanClient({
@@ -99,6 +117,7 @@ export function PlanClient({
   const [autoPlannerOpen, setAutoPlannerOpen] = React.useState(false);
 
   const weekDates = React.useMemo(() => getWeekDates(weekMonday), [weekMonday]);
+  const weekSunday = React.useMemo(() => addDays(weekMonday, 6), [weekMonday]);
 
   const entriesByDate = React.useMemo(() => {
     const map = new Map<string, MealPlanEntryDto[]>();
@@ -324,89 +343,175 @@ export function PlanClient({
 
   function renderEntryCard(entry: MealPlanEntryDto, compact = false) {
     const title = entry.dish?.name ?? entry.customTitle ?? "Posiłek";
+    const slotTheme = MEAL_SLOT_THEME[entry.slot];
+    const SlotIcon = slotTheme.icon;
+
     return (
       <div
         key={entry.id}
-        className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 shadow-2xs"
+        className="group relative overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] pl-3.5 pr-2.5 py-2.5 shadow-[0_1px_2px_rgba(28,25,23,0.04)] transition-all hover:border-stone-300 hover:shadow-sm"
       >
-        <div className="flex flex-wrap items-center justify-between gap-1">
-          <Badge variant="secondary" className="text-[10px]">
-            {MEAL_SLOT_LABELS[entry.slot]}
-          </Badge>
-          {entry.isLeftover ? (
-            <Badge variant="warning" className="text-[10px]">
-              Dzień 2 (z wczoraj)
-            </Badge>
-          ) : null}
-        </div>
+        <span
+          aria-hidden="true"
+          className={cn("absolute top-0 bottom-0 left-0 w-1", slotTheme.barClass)}
+        />
 
-        <div>
-          {entry.dish ? (
-            <Link
-              href={`/dishes/${entry.dish.id}`}
-              className="line-clamp-2 text-sm font-semibold text-[var(--foreground)] hover:text-[var(--primary)] hover:underline"
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                slotTheme.badgeClass,
+              )}
             >
-              {title}
-            </Link>
-          ) : (
-            <p className="line-clamp-2 text-sm font-semibold text-[var(--foreground)]">
-              {title}
-            </p>
-          )}
-          {!entry.dish ? (
-            <p className="text-[10px] text-[var(--muted-foreground)]">
-              Wpis tymczasowy (bez zapisu w bazie)
-            </p>
-          ) : null}
-        </div>
-
-        <div
-          className={`flex items-center justify-between gap-1 pt-0.5 ${
-            compact ? "flex-wrap" : ""
-          }`}
-        >
-          <div className="flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--secondary)]/40 px-1 py-0.5">
-            <button
-              type="button"
-              aria-label="Zmniejsz porcje"
-              onClick={() => handleChangeServings(entry, -1)}
-              className="cursor-pointer rounded p-0.5 hover:bg-[var(--secondary)]"
-            >
-              <Minus className="h-3 w-3" aria-hidden="true" />
-            </button>
-            <span className="min-w-9 text-center text-[11px] font-medium">
-              {entry.servings} p.
+              <SlotIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+              {compact ? slotTheme.shortLabel : MEAL_SLOT_LABELS[entry.slot]}
             </span>
-            <button
-              type="button"
-              aria-label="Zwiększ porcje"
-              onClick={() => handleChangeServings(entry, 1)}
-              className="cursor-pointer rounded p-0.5 hover:bg-[var(--secondary)]"
-            >
-              <Plus className="h-3 w-3" aria-hidden="true" />
-            </button>
+            {entry.isLeftover ? (
+              <Badge
+                variant="warning"
+                className="text-[10px]"
+                title="Gotowanie na 2 dni — pomijane przy generowaniu listy zakupów"
+              >
+                Dzień 2
+              </Badge>
+            ) : null}
           </div>
 
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              title="Kopiuj na kolejny dzień (na 2 dni)"
-              aria-label="Kopiuj na kolejny dzień"
-              onClick={() => openCopyModal(entry)}
-              className="cursor-pointer rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
-            >
-              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              title="Usuń z kalendarza"
-              aria-label="Usuń z kalendarza"
-              onClick={() => handleDeleteEntry(entry.id)}
-              className="cursor-pointer rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-red-50 hover:text-[var(--destructive)]"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+          <div>
+            {entry.dish ? (
+              <Link
+                href={`/dishes/${entry.dish.id}`}
+                className="line-clamp-2 text-sm font-semibold leading-snug text-[var(--foreground)] transition-colors hover:text-[var(--primary)] hover:underline"
+              >
+                {title}
+              </Link>
+            ) : (
+              <p className="line-clamp-2 text-sm font-semibold leading-snug text-[var(--foreground)]">
+                {title}
+              </p>
+            )}
+            {entry.dish?.prepTimeMinutes ? (
+              <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] tabular-nums text-[var(--muted-foreground)]">
+                <Clock className="h-3 w-3" aria-hidden="true" />
+                {entry.dish.prepTimeMinutes} min
+              </p>
+            ) : !entry.dish ? (
+              <p className="mt-0.5 text-[10px] text-[var(--muted-foreground)]">
+                Wpis tymczasowy (bez zapisu w bazie)
+              </p>
+            ) : null}
           </div>
+
+          <div className="flex items-center justify-between gap-1 pt-0.5">
+            <div className="flex items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5">
+              <button
+                type="button"
+                aria-label="Zmniejsz porcje"
+                onClick={() => handleChangeServings(entry, -1)}
+                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--card)] hover:text-[var(--foreground)]"
+              >
+                <Minus className="h-3 w-3" aria-hidden="true" />
+              </button>
+              <span className="min-w-9 text-center text-[11px] font-semibold tabular-nums text-[var(--foreground)]">
+                {entry.servings} p.
+              </span>
+              <button
+                type="button"
+                aria-label="Zwiększ porcje"
+                onClick={() => handleChangeServings(entry, 1)}
+                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--muted-foreground)] transition-colors hover:bg-[var(--card)] hover:text-[var(--foreground)]"
+              >
+                <Plus className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                title="Kopiuj na kolejny dzień (na 2 dni)"
+                aria-label="Kopiuj na kolejny dzień"
+                onClick={() => openCopyModal(entry)}
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                title="Usuń z kalendarza"
+                aria-label="Usuń z kalendarza"
+                onClick={() => handleDeleteEntry(entry.id)}
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-red-50 hover:text-[var(--destructive)]"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  function renderDayColumn(dateStr: string, columnClassName: string) {
+    const dayEntries = entriesByDate.get(dateStr) ?? [];
+    const isToday = dateStr === todayStr;
+
+    return (
+      <div
+        key={dateStr}
+        className={cn(
+          "flex min-h-[290px] flex-col rounded-2xl border p-2.5 transition-colors",
+          isToday
+            ? "border-[var(--primary)]/50 bg-[var(--accent)]/40 shadow-[0_2px_10px_rgba(21,128,61,0.06)]"
+            : "border-[var(--border)] bg-[var(--surface-subtle)]/70",
+          columnClassName,
+        )}
+      >
+        <div className="mb-2.5 flex items-center justify-between border-b border-[var(--border)]/80 pb-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <p className="text-xs font-bold tracking-wide text-[var(--foreground)] uppercase">
+                {getPolishWeekdayShort(dateStr)}
+              </p>
+              {isToday ? (
+                <span className="rounded-full bg-[var(--primary)] px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                  Dziś
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-0.5 text-[11px] font-medium tabular-nums text-[var(--muted-foreground)]">
+              {formatPolishDayMonth(dateStr)}
+            </p>
+          </div>
+          <button
+            type="button"
+            title="Dodaj posiłek tego dnia"
+            aria-label={`Dodaj posiłek ${formatPolishDayMonth(dateStr)}`}
+            onClick={() => openAddModal(dateStr)}
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--card)] hover:text-[var(--primary)] hover:shadow-2xs"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="flex flex-1 flex-col gap-2">
+          {isLoadingWeek ? (
+            <div className="space-y-2">
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-20 w-full" />
+            </div>
+          ) : dayEntries.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => openAddModal(dateStr)}
+              className="flex flex-1 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[var(--border)] p-3 text-center text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)]/40 hover:bg-[var(--card)]/70 hover:text-[var(--primary)]"
+            >
+              <Plus className="h-4 w-4 opacity-70" aria-hidden="true" />
+              <span>Dodaj posiłek</span>
+            </button>
+          ) : (
+            dayEntries.map((entry) => renderEntryCard(entry, true))
+          )}
         </div>
       </div>
     );
@@ -417,29 +522,32 @@ export function PlanClient({
 
   return (
     <div className="space-y-5">
-      {/* Nagłówek i akcje */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* Nagłówek i główne akcje */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--foreground)]">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--foreground)] sm:text-3xl">
             Planer Posiłków
           </h1>
-          <p className="text-sm text-[var(--muted-foreground)]">
-            Tydzień: <span className="font-medium text-[var(--foreground)]">{formatPolishWeekRange(weekMonday)}</span>
+          <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
+            Zaplanuj jadłospis Rodziny i wygeneruj listę zakupów jednym kliknięciem.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
+            variant="ai"
             onClick={() => setAutoPlannerOpen(true)}
+            className="flex-1 sm:flex-initial"
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
-            Zaplanuj automatycznie z AI
+            Zaplanuj z AI
           </Button>
           <Button
             type="button"
             variant="outline"
             onClick={() => openAddModal(selectedMobileDate)}
+            className="flex-1 sm:flex-initial"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             Dodaj posiłek
@@ -447,39 +555,68 @@ export function PlanClient({
         </div>
       </div>
 
-      {/* Nawigacja tygodniowa */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={isLoadingWeek}
-          onClick={() => loadWeek(addDays(weekMonday, -7))}
-        >
-          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-          Poprzedni tydzień
-        </Button>
+      {/* Kompaktowy pasek tygodnia + szybki skrót do listy zakupów */}
+      <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:px-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9 shrink-0"
+            disabled={isLoadingWeek}
+            aria-label="Poprzedni tydzień"
+            onClick={() => loadWeek(addDays(weekMonday, -7))}
+          >
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+          </Button>
 
-        <Button
-          type="button"
-          variant={weekMonday === currentWeekMonday ? "secondary" : "outline"}
-          size="sm"
-          disabled={isLoadingWeek}
-          onClick={() => loadWeek(currentWeekMonday)}
-        >
-          Bieżący tydzień
-        </Button>
+          <div className="flex flex-wrap items-center justify-center gap-2 text-center">
+            <span className="font-display text-sm font-bold text-[var(--foreground)] sm:text-base">
+              {formatPolishWeekRange(weekMonday)}
+            </span>
+            {weekMonday !== currentWeekMonday ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-7 rounded-full px-2.5 text-[11px]"
+                disabled={isLoadingWeek}
+                onClick={() => loadWeek(currentWeekMonday)}
+              >
+                Dziś
+              </Button>
+            ) : (
+              <Badge variant="success" className="text-[11px]">
+                Bieżący
+              </Badge>
+            )}
+          </div>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={isLoadingWeek}
-          onClick={() => loadWeek(addDays(weekMonday, 7))}
-        >
-          Następny tydzień
-          <ChevronRight className="h-4 w-4" aria-hidden="true" />
-        </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9 shrink-0"
+            disabled={isLoadingWeek}
+            aria-label="Następny tydzień"
+            onClick={() => loadWeek(addDays(weekMonday, 7))}
+          >
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--border)]/70 pt-2 sm:border-t-0 sm:pt-0">
+          <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-medium tabular-nums text-[var(--muted-foreground)]">
+            {formatEntriesCountLabel(entries.length)}
+          </span>
+          <Link
+            href={`/shopping?create=1&from=${encodeURIComponent(weekMonday)}&to=${encodeURIComponent(weekSunday)}`}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5 text-xs font-semibold text-[var(--foreground)] transition-colors hover:border-emerald-300 hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)]"
+          >
+            <ShoppingCart className="h-3.5 w-3.5 text-[var(--primary)]" aria-hidden="true" />
+            Lista zakupów na tydzień
+          </Link>
+        </div>
       </div>
 
       {statusMessage ? (
@@ -488,104 +625,79 @@ export function PlanClient({
         </Alert>
       ) : null}
 
-      {/* Widok Desktop: 7 kolumn */}
-      <div className="hidden gap-3 md:grid md:grid-cols-7">
-        {weekDates.map((dateStr) => {
-          const dayEntries = entriesByDate.get(dateStr) ?? [];
-          const isToday = dateStr === todayStr;
-
-          return (
-            <div
-              key={dateStr}
-              className={`flex min-h-[260px] flex-col rounded-xl border p-2.5 ${
-                isToday
-                  ? "border-[var(--primary)] bg-[var(--accent)]/30"
-                  : "border-[var(--border)] bg-[var(--secondary)]/30"
-              }`}
-            >
-              <div className="mb-2.5 flex items-center justify-between border-b border-[var(--border)]/70 pb-2">
-                <div>
-                  <p className="text-xs font-bold text-[var(--foreground)]">
-                    {getPolishWeekdayShort(dateStr)}
-                  </p>
-                  <p className="text-[11px] text-[var(--muted-foreground)]">
-                    {formatPolishDayMonth(dateStr)}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  title="Dodaj posiłek tego dnia"
-                  aria-label={`Dodaj posiłek ${formatPolishDayMonth(dateStr)}`}
-                  onClick={() => openAddModal(dateStr)}
-                  className="cursor-pointer rounded-lg p-1 text-[var(--muted-foreground)] hover:bg-[var(--card)] hover:text-[var(--primary)]"
-                >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="flex-1 space-y-2">
-                {dayEntries.length === 0 ? (
-                  <p className="py-6 text-center text-[11px] text-[var(--muted-foreground)]">
-                    Brak planów
-                  </p>
-                ) : (
-                  dayEntries.map((entry) => renderEntryCard(entry, true))
-                )}
-              </div>
-            </div>
-          );
-        })}
+      {/* Widok Desktop XL: 7 szerokich kolumn */}
+      <div className="hidden gap-3 xl:grid xl:grid-cols-7">
+        {weekDates.map((dateStr) => renderDayColumn(dateStr, ""))}
       </div>
 
-      {/* Widok Mobile: poziomy pasek dni + lista slotów wybranego dnia */}
+      {/* Widok Tablet / Mniejszy laptop (md–xl): płynny poziomy scroll ze snapowaniem */}
+      <div className="hidden gap-3 overflow-x-auto pb-2 snap-x snap-mandatory md:flex xl:hidden">
+        {weekDates.map((dateStr) =>
+          renderDayColumn(dateStr, "w-[224px] shrink-0 snap-start"),
+        )}
+      </div>
+
+      {/* Widok Mobile: poziomy pasek dni z kolorowymi kropkami slotów + widok dnia */}
       <div className="space-y-4 md:hidden">
-        <div className="grid grid-cols-7 gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5">
+        <div className="grid grid-cols-7 gap-1 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-2xs">
           {weekDates.map((dateStr) => {
-            const count = (entriesByDate.get(dateStr) ?? []).length;
+            const dayItems = entriesByDate.get(dateStr) ?? [];
             const isSelected = dateStr === selectedMobileDate;
             const isToday = dateStr === todayStr;
+
             return (
               <button
                 key={dateStr}
                 type="button"
                 onClick={() => setSelectedMobileDate(dateStr)}
-                className={`flex cursor-pointer flex-col items-center rounded-lg py-2 text-center transition-colors ${
+                className={cn(
+                  "flex cursor-pointer flex-col items-center rounded-xl py-2 text-center transition-all active:scale-95",
                   isSelected
-                    ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
+                    ? "bg-[var(--primary)] text-[var(--primary-foreground)] shadow-xs"
                     : isToday
                       ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
-                      : "text-[var(--foreground)] hover:bg-[var(--secondary)]"
-                }`}
+                      : "text-[var(--foreground)] hover:bg-[var(--secondary)]",
+                )}
               >
-                <span className="text-[10px] font-medium">
+                <span className="text-[10px] font-semibold uppercase opacity-85">
                   {getPolishWeekdayShort(dateStr)}
                 </span>
-                <span className="text-xs font-bold">
+                <span className="mt-0.5 text-sm font-bold tabular-nums">
                   {dateStr.slice(8, 10)}
                 </span>
-                <span
-                  className={`mt-1 h-1.5 w-1.5 rounded-full ${
-                    count > 0
-                      ? isSelected
-                        ? "bg-white"
-                        : "bg-[var(--primary)]"
-                      : "bg-transparent"
-                  }`}
-                />
+                <div className="mt-1 flex h-1.5 items-center justify-center gap-0.5">
+                  {dayItems.slice(0, 3).map((item) => (
+                    <span
+                      key={item.id}
+                      className={cn(
+                        "h-1.5 w-1.5 rounded-full",
+                        isSelected ? "bg-white/95" : MEAL_SLOT_THEME[item.slot].dotClass,
+                      )}
+                    />
+                  ))}
+                </div>
               </button>
             );
           })}
         </div>
 
         <Card>
-          <CardContent className="space-y-3 p-4">
-            <div className="flex items-center justify-between">
+          <CardContent className="space-y-3.5 p-4">
+            <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-bold text-[var(--foreground)]">
-                  {getPolishWeekdayName(selectedMobileDate)}
-                </h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-display text-lg font-bold text-[var(--foreground)]">
+                    {getPolishWeekdayName(selectedMobileDate)}
+                  </h2>
+                  {selectedMobileDate === todayStr ? (
+                    <Badge variant="success" className="text-[10px]">
+                      Dziś
+                    </Badge>
+                  ) : null}
+                </div>
                 <p className="text-xs text-[var(--muted-foreground)]">
-                  {formatPolishDayMonth(selectedMobileDate)}
+                  {formatPolishDayMonth(selectedMobileDate)} ·{" "}
+                  {formatEntriesCountLabel(mobileEntries.length)}
                 </p>
               </div>
               <Button
@@ -599,10 +711,46 @@ export function PlanClient({
               </Button>
             </div>
 
-            {mobileEntries.length === 0 ? (
-              <p className="py-6 text-center text-sm text-[var(--muted-foreground)]">
-                Brak zaplanowanych posiłków na ten dzień.
-              </p>
+            {isLoadingWeek ? (
+              <div className="space-y-2.5">
+                <Skeleton className="h-24 w-full" />
+                <Skeleton className="h-24 w-full" />
+              </div>
+            ) : mobileEntries.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface-subtle)]/60 px-4 py-8 text-center">
+                <CalendarPlus
+                  className="h-7 w-7 text-[var(--muted-foreground)]"
+                  aria-hidden="true"
+                />
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-[var(--foreground)]">
+                    Brak posiłków na ten dzień
+                  </p>
+                  <p className="text-xs text-[var(--muted-foreground)]">
+                    Dodaj własną potrawę albo wygeneruj plan dla całego tygodnia.
+                  </p>
+                </div>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openAddModal(selectedMobileDate)}
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Dodaj posiłek
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ai"
+                    onClick={() => setAutoPlannerOpen(true)}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    Zaplanuj z AI
+                  </Button>
+                </div>
+              </div>
             ) : (
               <div className="space-y-2.5">
                 {mobileEntries.map((entry) => renderEntryCard(entry, false))}
@@ -623,7 +771,7 @@ export function PlanClient({
           <div className="space-y-4">
             <p className="text-sm text-[var(--muted-foreground)]">
               Domowa baza potraw jest jeszcze pusta. Możesz dodać pierwszą potrawę w Książce
-              kucharskiej albo użyć przycisku „Zaplanuj automatycznie z AI”.
+              kucharskiej albo użyć przycisku „Zaplanuj z AI”.
             </p>
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setAddDialogOpen(false)}>
@@ -720,7 +868,7 @@ export function PlanClient({
                 />
               </div>
 
-              <div className="flex items-end pb-1">
+              <div className="flex items-end pb-2">
                 <div className="flex items-center gap-2">
                   <Switch
                     id="plan-add-leftover"

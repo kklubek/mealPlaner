@@ -155,3 +155,12 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Opcja 3 (`src/lib/ai/recipe-instructions.ts`, `POST /api/meal-plans/commit-draft`, `AutoPlannerDialog`):** Opcjonalny przełącznik „Wygeneruj szczegółowe przepisy AI dla nowych potraw” (domyślnie wyłączony) z rate-limitingiem AI, równoległym rozwijaniem opisów krok po kroku wyłącznie z istniejących składników (bez ich zmiany) oraz bezpiecznym fallbackiem.
 - [x] Aktualizacja dokumentacji (`docs/01-PRD.md`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md`).
 - [x] Weryfikacja: `npx tsc --noEmit`, `npm test` oraz `npm run build` przechodzą bez błędów.
+
+---
+
+## Usprawnienia po v1: Redesign UI/UX „Warm Culinary Modern” (Desktop + Mobile)
+
+- [x] **Etap A (Fundament wizualny, nawigacja i Auth):** Typografia `Fraunces` + `Plus Jakarta Sans` (`next/font/google` z `latin-ext`), odświeżone tokeny CSS w `globals.css`, centralna mapa kolorów i ikon `src/lib/ui-theme.ts`, ulepszone komponenty bazowe (`Button` z wariantem `ai`, `Card`, `Badge`, `Input`/`Select`/`Textarea` przyjazne mobile, animowany `Dialog`/bottom sheet z blokadą tła, `Skeleton`), przeprojektowany `AppShell` (desktop sidebar + mobile header + przeszklony dolny pasek) oraz `AuthShell` dla ekranów `/login`, `/register` i `/onboarding`.
+- [x] **Etap B (Planer Posiłków i Lista Zakupów):** Kompaktowy pasek tygodnia z szybkim linkiem do listy zakupów (`/shopping?create=1&from=...&to=...`), 3-progowy układ kalendarza (szeroki desktop `xl:grid-cols-7`, tabletowy scroll-snap `md–xl`, mobile z wielokolorowymi kropkami slotów), karty z paskami kategorii i `Skeleton`ami; w `/shopping` przeniesienie generatora do modalu, pasek postępu zakupów, kompaktowe dodawanie ręczne, kolorowe ikony działów i dopracowany Tryb Sklepu.
+- [x] **Etap C (Baza Potraw, Pomysły AI i Rodzina):** W `/dishes` poziome pigułki kategorii z ikonami i kolorowe karty; w `/dishes/[id]` hero kategorii, lokalny przelicznik porcji na żywo oraz interaktywne odhaczanie składników w trakcie gotowania; w `/ideas` zwijane kryteria po wygenerowaniu wyników, skeletony ładowania i karty z kolorowym akcentem kategorii; w `/family` avatary inicjałowe członków i wyeksponowany kod zaproszenia.
+- [x] Aktualizacja dokumentacji (`docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md` + ADR-013) oraz weryfikacja (`npx tsc --noEmit`, `npm test`, `npm run build`).

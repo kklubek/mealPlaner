@@ -92,8 +92,9 @@ mealPlaner/
 │   │               ├── route.ts       # POST dodaj produkt ręcznie
 │   │               └── [itemId]/route.ts # PATCH zaznacz/odznacz, DELETE pozycja
 │   ├── components/
-│   │   ├── ui/                        # Komponenty bazowe (Button, Input, Dialog, Card, Badge, Toast...)
-│   │   ├── layout/                    # BottomNav, SidebarNav, PageHeader
+│   │   ├── ui/                        # Komponenty bazowe (Button, Input, Dialog, Card, Badge, Skeleton...)
+│   │   ├── auth/                      # AuthShell, formularze logowania, rejestracji i onboardingu
+│   │   ├── layout/                    # AppShell (sidebar desktop + dolna nawigacja mobile)
 │   │   ├── dishes/
 │   │   ├── ideas/
 │   │   ├── plan/
@@ -117,6 +118,7 @@ mealPlaner/
 │       ├── shopping-aggregator.test.ts # Testy jednostkowe silnika agregacji (node --test)
 │       ├── date-utils.ts              # Czyste helpery dat UTC (YYYY-MM-DD) i polskie nazwy dni
 │       ├── utils.ts                   # Helper cn() (clsx + tailwind-merge)
+│       ├── ui-theme.ts                # Spójna mapa kolorów i ikon domenowych (sloty, kategorie, działy)
 │       └── labels.ts                  # Polskie etykiety enumów i stałe UI
 ├── Dockerfile
 ├── docker-entrypoint.sh
