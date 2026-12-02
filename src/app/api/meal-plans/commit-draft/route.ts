@@ -2,7 +2,13 @@ import { NextResponse } from "next/server";
 import type { MealSlot } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AuthError, requireFamilySession } from "@/lib/auth";
+import { AiConfigError, getOpenAiClient, resolveAiModel } from "@/lib/ai/client";
+import {
+  expandUniqueDishInstructions,
+  type DishForInstructionExpansion,
+} from "@/lib/ai/recipe-instructions";
 import { parseUtcDate } from "@/lib/date-utils";
+import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { apiError } from "@/lib/security";
 import { commitDraftSchema } from "@/lib/ai/schemas";
 
@@ -25,7 +31,12 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
-    const { saveNewDishesToLibrary, overwriteExistingSlots, entries } = parsed.data;
+    const {
+      saveNewDishesToLibrary,
+      overwriteExistingSlots,
+      expandNewDishInstructions,
+      entries,
+    } = parsed.data;
 
     // Collect and validate referenced dish IDs upfront
     const referencedDishIds = Array.from(
@@ -54,6 +65,81 @@ export async function POST(request: Request): Promise<NextResponse> {
           "Jedna z wybranych potraw z bazy nie należy do Twojej Rodziny lub została usunięta.",
           400,
         );
+      }
+    }
+
+    let expandedInstructionsByKey = new Map<string, string>();
+    let expandedDishesCount = 0;
+    let expansionFailedCount = 0;
+
+    if (saveNewDishesToLibrary && expandNewDishInstructions) {
+      const seenNewDishKeys = new Set<string>();
+      const uniqueNewDishes: Array<{
+        key: string;
+        dish: DishForInstructionExpansion;
+      }> = [];
+
+      for (const entry of entries) {
+        if (entry.sourceType !== "AI_NEW" || !entry.newDish) {
+          continue;
+        }
+        const key = entry.newDish.name.trim().toLowerCase();
+        if (!key || seenNewDishKeys.has(key)) {
+          continue;
+        }
+        seenNewDishKeys.add(key);
+        uniqueNewDishes.push({
+          key,
+          dish: {
+            name: entry.newDish.name,
+            category: entry.newDish.category,
+            defaultServings: entry.newDish.defaultServings,
+            prepTimeMinutes: entry.newDish.prepTimeMinutes ?? null,
+            instructions: entry.newDish.instructions ?? null,
+            ingredients: entry.newDish.ingredients.map((ing) => ({
+              name: ing.name,
+              amount: ing.amount,
+              unit: ing.unit,
+            })),
+          },
+        });
+      }
+
+      if (uniqueNewDishes.length > 0) {
+        const burst = checkRateLimit(
+          `ai-commit-expand-burst:${session.familyId}`,
+          RATE_LIMITS.AI_BURST.limit,
+          RATE_LIMITS.AI_BURST.windowMs,
+        );
+        if (!burst.allowed) {
+          return apiError(
+            `Zbyt wiele zapytań AI w krótkim czasie. Odczekaj ${burst.retryAfterSeconds} s.`,
+            429,
+          );
+        }
+
+        const hourly = checkRateLimit(
+          `ai-hourly:${session.familyId}`,
+          RATE_LIMITS.AI_HOURLY.limit,
+          RATE_LIMITS.AI_HOURLY.windowMs,
+        );
+        if (!hourly.allowed) {
+          return apiError(
+            `Osiągnięto godzinny limit zapytań AI dla Rodziny. Spróbuj ponownie za ${hourly.retryAfterSeconds} s.`,
+            429,
+          );
+        }
+
+        const { model } = await resolveAiModel(session.familyId);
+        const client = getOpenAiClient(session.familyId, { timeoutMs: 35_000 });
+        const expansionResult = await expandUniqueDishInstructions(
+          client,
+          model,
+          uniqueNewDishes,
+        );
+        expandedInstructionsByKey = expansionResult.instructionsByKey;
+        expandedDishesCount = expansionResult.expandedCount;
+        expansionFailedCount = expansionResult.failedCount;
       }
     }
 
@@ -91,6 +177,11 @@ export async function POST(request: Request): Promise<NextResponse> {
             continue;
           }
 
+          const finalInstructions =
+            expandedInstructionsByKey.get(key) ??
+            entry.newDish.instructions ??
+            null;
+
           const createdDish = await tx.dish.create({
             data: {
               familyId: session.familyId,
@@ -98,7 +189,7 @@ export async function POST(request: Request): Promise<NextResponse> {
               category: entry.newDish.category,
               defaultServings: entry.newDish.defaultServings,
               prepTimeMinutes: entry.newDish.prepTimeMinutes ?? null,
-              instructions: entry.newDish.instructions ?? null,
+              instructions: finalInstructions,
               tags: entry.newDish.tags,
               ingredients: {
                 create: entry.newDish.ingredients.map((ing) => ({
@@ -152,12 +243,20 @@ export async function POST(request: Request): Promise<NextResponse> {
         createdEntriesCount += 1;
       }
 
-      return { createdEntriesCount, createdDishesCount };
+      return {
+        createdEntriesCount,
+        createdDishesCount,
+        expandedDishesCount,
+        expansionFailedCount,
+      };
     });
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
     if (error instanceof AuthError) {
+      return apiError(error.message, error.status);
+    }
+    if (error instanceof AiConfigError) {
       return apiError(error.message, error.status);
     }
     console.error("[MealPlans] Błąd podczas zatwierdzania planu Draft.");

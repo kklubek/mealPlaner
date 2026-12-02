@@ -342,35 +342,41 @@ export const weeklyPlanRequestSchema = z.object({
     .default(""),
 });
 
+export const aiRecipeInstructionsOutputSchema = z.object({
+  instructions: z.string(),
+});
+
+export const aiWeeklyPlanNewDishSchema = z.object({
+  tempKey: z.string(),
+  name: z.string(),
+  category: dishCategorySchema,
+  defaultServings: z.number(),
+  prepTimeMinutes: z.number(),
+  instructions: z.string(),
+  tags: z.array(z.string()),
+  ingredients: z.array(
+    z.object({
+      name: z.string(),
+      amount: z.number(),
+      unit: ingredientUnitSchema,
+      shoppingCategory: shoppingCategorySchema,
+    }),
+  ),
+});
+
 export const aiWeeklyPlanOutputSchema = z.object({
   planSummary: z.string(),
+  newDishes: z.array(aiWeeklyPlanNewDishSchema),
   entries: z.array(
     z.object({
       date: z.string(),
       slot: mealSlotSchema,
       sourceType: z.enum(["FROM_DB", "AI_NEW"]),
       dishId: z.string().nullable(),
+      newDishKey: z.string().nullable(),
       servings: z.number(),
       isLeftover: z.boolean(),
       notes: z.string().nullable(),
-      newDish: z
-        .object({
-          name: z.string(),
-          category: dishCategorySchema,
-          defaultServings: z.number(),
-          prepTimeMinutes: z.number(),
-          instructions: z.string(),
-          tags: z.array(z.string()),
-          ingredients: z.array(
-            z.object({
-              name: z.string(),
-              amount: z.number(),
-              unit: ingredientUnitSchema,
-              shoppingCategory: shoppingCategorySchema,
-            }),
-          ),
-        })
-        .nullable(),
     }),
   ),
 });
@@ -408,6 +414,7 @@ export const commitDraftEntrySchema = z.object({
 export const commitDraftSchema = z.object({
   saveNewDishesToLibrary: z.boolean().default(true),
   overwriteExistingSlots: z.boolean().default(false),
+  expandNewDishInstructions: z.boolean().default(false),
   entries: z
     .array(commitDraftEntrySchema)
     .min(1, "Plan nie zawiera żadnych posiłków do zapisania.")
@@ -490,6 +497,9 @@ export const shoppingListItemUpdateSchema = z
 
 export type DishPayloadInput = z.infer<typeof dishPayloadSchema>;
 export type DishEnrichOutput = z.infer<typeof aiDishEnrichOutputSchema>;
+export type AiRecipeInstructionsOutput = z.infer<
+  typeof aiRecipeInstructionsOutputSchema
+>;
 export type IdeasRequestInput = z.infer<typeof ideasRequestSchema>;
 export type AiIdeasOutput = z.infer<typeof aiIdeasOutputSchema>;
 export type WeeklyPlanRequestInput = z.infer<typeof weeklyPlanRequestSchema>;

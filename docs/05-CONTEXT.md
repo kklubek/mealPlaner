@@ -19,8 +19,8 @@
 
 ## 2. Aktualny status projektu
 
-- **Bieżąca faza:** **Wersja v1 ukończona (Etapy 1–7 zrealizowane)**.
-- **Kod aplikacji:** Wszystkie zaplanowane moduły wersji v1 zostały zaimplementowane: autoryzacja i wielorodzinny model z `REGISTRATION_ACCESS_CODE`, ustawienia AI (dynamiczny model z `openai.models.list()` i test Responses API), książka kucharska z uzupełnianiem AI, Generator Pomysłów AI (`INGREDIENTS` + `TASTE_DISCOVERY` z profilem smaków Rodziny, „Wyszukaj inne” i opcjonalnym `web_search_preview`), Planer Posiłków + Auto-Planer AI Draft, Inteligentna Lista Zakupów z Trybem Sklepu, konfiguracja PWA z ikonami oraz `README.md`. Audyt OWASP potwierdził brak `dangerouslySetInnerHTML`, `$queryRawUnsafe`, brak otwartego portu `5432`, użytkownika non-root `nextjs` oraz `0` luk krytycznych w `npm audit --omit=dev`.
+- **Bieżąca faza:** **Wersja v1 ukończona (Etapy 1–7 zrealizowane) + usprawnienia po v1 (szczegółowe przepisy w Auto-Planerze AI)**.
+- **Kod aplikacji:** Wszystkie zaplanowane moduły wersji v1 zostały zaimplementowane: autoryzacja i wielorodzinny model z `REGISTRATION_ACCESS_CODE`, ustawienia AI (dynamiczny model z `openai.models.list()` i test Responses API), książka kucharska z uzupełnianiem AI, Generator Pomysłów AI (`INGREDIENTS` + `TASTE_DISCOVERY` z profilem smaków Rodziny, „Wyszukaj inne” i opcjonalnym `web_search_preview`), Planer Posiłków + Auto-Planer AI Draft (z deduplikacją `newDishes`, szczegółowymi instrukcjami przygotowania oraz opcjonalnym 2-etapowym rozwijaniem przepisów przy zatwierdzaniu), Inteligentna Lista Zakupów z Trybem Sklepu, konfiguracja PWA z ikonami oraz `README.md`. Audyt OWASP potwierdził brak `dangerouslySetInnerHTML`, `$queryRawUnsafe`, brak otwartego portu `5432`, użytkownika non-root `nextjs` oraz `0` luk krytycznych w `npm audit --omit=dev`.
 
 ### Tabela postępu etapów
 
@@ -82,6 +82,10 @@
 ### ADR-011: Tryb „Zaproponuj coś, co mi posmakuje” z opcjonalnym profilem smaków Rodziny i „Wyszukaj inne”
 - **Decyzja:** Generator Pomysłów AI (`/ideas`, `POST /api/ai/ideas`) wspiera dwa tryby: `INGREDIENTS` (składniki w lodówce / na co mam ochotę) oraz `TASTE_DISCOVERY` (poziom skomplikowania, czas, sposób przyrządzania, typ potrawy, opcjonalne kuchnia/dieta). W trybie `TASTE_DISCOVERY` dostępna jest opcja „Bazuj na moich smakach” (pobierająca maks. 80 potraw Rodziny po `session.familyId` do `input` i sugerująca nowe dania z polem `matchReason`). Pod 5 propozycjami dostępna jest akcja „Wyszukaj inne” przekazująca listę `excludeTitles` (maks. 30 tytułów).
 - **Uzasadnienie:** Pozwala korzystać z generatora także wtedy, gdy użytkownik szuka czystej inspiracji bez składników w lodówce, wykorzystuje zbudowaną domową książkę kucharską jako profil gustu i ułatwia szybkie losowanie kolejnych propozycji.
+
+### ADR-012: Deduplikacja `newDishes` w Auto-Planerze i opcjonalne 2-etapowe rozwijanie przepisów AI bez zmiany składników
+- **Decyzja:** `POST /api/ai/meal-plan` deduplikuje nowe propozycje AI do tablicy `newDishes` (powiązanej przez `tempKey`/`newDishKey` we wpisach `entries`), skaluje `max_output_tokens` (4000 dla `DB_ONLY`, 8000–16000 dla `MIXED`/`AI_ONLY`) oraz wymaga wielokrokowego opisu przygotowania. Dodatkowo w Drafcie udostępniono domyślnie wyłączony przełącznik „Wygeneruj szczegółowe przepisy AI dla nowych potraw” (`expandNewDishInstructions`), który w `POST /api/meal-plans/commit-draft` (przed transakcją bazodanową, pod rate-limitingiem `AI_BURST`/`AI_HOURLY`) równolegle rozbudowuje pole `instructions` wyłącznie z istniejących składników poprzez `src/lib/ai/recipe-instructions.ts` z bezpiecznym fallbackiem do opisu z Draftu.
+- **Uzasadnienie:** Eliminuje duplikowanie danych przy gotowaniu na 2 dni i uwalnia budżet tokenów na lepsze opisy od razu w Drafcie, a użytkownikom oczekującym pełnych przepisów jakości pojedynczego generowania daje kontrolowaną kosztowo opcję ich rozwinięcia bez rozjazdu ze składnikami i listą zakupów.
 
 ---
 

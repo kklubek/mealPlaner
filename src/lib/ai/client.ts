@@ -13,12 +13,19 @@ export class AiConfigError extends Error {
   }
 }
 
-export function getOpenAiClient(familyId: string): OpenAI {
+export interface OpenAiClientOptions {
+  timeoutMs?: number;
+}
+
+export function getOpenAiClient(
+  familyId: string,
+  options?: OpenAiClientOptions,
+): OpenAI {
   void familyId;
   const apiKey = getOpenAiApiKey();
   return new OpenAI({
     apiKey,
-    timeout: 45_000,
+    timeout: options?.timeoutMs ?? 45_000,
     maxRetries: 1,
   });
 }

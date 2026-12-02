@@ -111,6 +111,7 @@ mealPlaner/
 │       │   ├── client.ts              # Fabryka getOpenAiClient(familyId) + resolveAiModel(familyId)
 │       │   ├── models.ts              # Filtrowanie i sortowanie modeli OpenAI
 │       │   ├── links.ts               # Deterministyczne linki wyszukiwania (Google, Kwestia Smaku, AniaGotuje)
+│       │   ├── recipe-instructions.ts # Rozwijanie szczegółowych przepisów krok po kroku wyłącznie z istniejących składników
 │       │   └── schemas.ts             # Schematy zod dla Structured Outputs
 │       ├── shopping-aggregator.ts     # Agregacja składników, skalowanie, konwersja g->kg i ml->l
 │       ├── shopping-aggregator.test.ts # Testy jednostkowe silnika agregacji (node --test)
@@ -331,8 +332,8 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 | `/api/meal-plans` | `GET`, `POST` | Sesja + Rodzina | Standardowy | Pobranie kalendarza z zakresu dat; dodanie wpisu posiłku |
 | `/api/meal-plans/[id]` | `PATCH`, `DELETE` | Sesja + Rodzina | Standardowy | Zmiana porcji, flagi `isLeftover`, daty/slotu lub usunięcie wpisu |
 | `/api/meal-plans/copy` | `POST` | Sesja + Rodzina | Standardowy | Skopiowanie wpisu na kolejny dzień (opcjonalnie z `isLeftover = true`) |
-| `/api/ai/meal-plan` | `POST` | Sesja + Rodzina | Tak (Family) | Wygenerowanie propozycji (Draft) planu tygodniowego przez Responses API |
-| `/api/meal-plans/commit-draft` | `POST` | Sesja + Rodzina | Standardowy | Transakcyjne zapisanie nowości AI (opcjonalne) oraz wpisów w kalendarzu |
+| `/api/ai/meal-plan` | `POST` | Sesja + Rodzina | Tak (Family) | Wygenerowanie propozycji (Draft) planu tygodniowego przez Responses API (deduplikacja `newDishes`, dynamiczny limit tokenów, wielokrokowe opisy przygotowania) |
+| `/api/meal-plans/commit-draft` | `POST` | Sesja + Rodzina | Standardowy (oraz AI przy `expandNewDishInstructions`) | Transakcyjne zapisanie nowości AI (opcjonalne, z opcją równoległego rozwinięcia szczegółowych przepisów przed transakcją bez zmiany składników) oraz wpisów w kalendarzu |
 | `/api/shopping-lists` | `GET`, `POST` | Sesja + Rodzina | Standardowy | Lista zakupów Rodziny oraz wygenerowanie nowej listy z agregacją składników |
 | `/api/shopping-lists/[id]` | `GET`, `DELETE` | Sesja + Rodzina | Standardowy | Pobranie pozycji listy (dla pollingu w Trybie Sklepu) oraz usunięcie listy |
 | `/api/shopping-lists/[id]/items` | `POST` | Sesja + Rodzina | Standardowy | Dodanie produktu ręcznie spoza planu |
@@ -373,6 +374,10 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 ### Profil smaków Rodziny i wykluczenia w Generatorze Pomysłów (`POST /api/ai/ideas`)
 - W trybie `TASTE_DISCOVERY` przy włączonym `useFamilyTasteProfile: true` backend pobiera z bazy kompaktową listę zapisanych potraw tej Rodziny (`where: { familyId: session.familyId }`, limit maks. 80 rekordów: `name`, `category`, `tags`) i przekazuje ją w `input` do Responses API, instruując model w `instructions`, aby wydedukował profil smakowy i zaproponował **nowe** potrawy niebędące duplikatami tej listy (wraz z polem `matchReason`).
 - Przy akcji **„Wyszukaj inne”** klient przesyła w żądaniu tablicę `excludeTitles` (maks. 30 tytułów z bieżącej sesji wyszukiwania, po maks. 120 znaków każdy). Backend przekazuje ją w `input`, aby model zwrócił 5 innych, niepowtarzających się propozycji.
+
+### Deduplikacja `newDishes` i opcjonalne 2-etapowe rozwijanie przepisów w Auto-Planerze
+- `POST /api/ai/meal-plan` używa schematu ze zdeduplikowaną tablicą `newDishes` (każda unikalna nowa potrawa ma `tempKey`, a wpisy w `entries` wskazują `newDishKey`, dzięki czemu dania gotowane na 2 dni nie powielają składników i instrukcji w wyjściu JSON), dynamicznie skaluje `max_output_tokens` i wymaga szczegółowego opisu krok po kroku spójnego ze składnikami.
+- Gdy w oknie Draftu użytkownik włączy opcjonalny przełącznik `expandNewDishInstructions`, `POST /api/meal-plans/commit-draft` (przed uruchomieniem transakcji Prisma i po sprawdzeniu limitów `AI_BURST` / `AI_HOURLY`) równolegle wywołuje `expandUniqueDishInstructions()` z `src/lib/ai/recipe-instructions.ts` (pula max 4 współbieżnych zapytań, budżet czasu 75 s, limit 25 potraw) wyłącznie na bazie istniejących składników każdej nowej potrawy (bez modyfikacji składników, porcji czy czasu), z bezpiecznym fallbackiem do podstawowego opisu z Draftu w razie błędu lub przekroczenia budżetu.
 
 ---
 

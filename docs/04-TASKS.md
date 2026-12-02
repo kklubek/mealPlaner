@@ -146,3 +146,12 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] Wszystkie pozycje checklisty w `docs/03-SECURITY.md` odhaczone i zweryfikowane.
 - [x] `npx tsc --noEmit` oraz `npm run build` przechodzą bez błędów.
 - [x] Dokumentacja (`docs/04-TASKS.md`, `docs/05-CONTEXT.md`, `docs/02-ARCHITECTURE.md`) w pełni odzwierciedla stan finalny aplikacji.
+
+---
+
+## Usprawnienia po v1: Szczegółowe przepisy w Auto-Planerze AI
+
+- [x] **Opcja 1 (`POST /api/ai/meal-plan`):** Deduplikacja nowych potraw w schemacie `aiWeeklyPlanOutputSchema` (`newDishes` + `newDishKey`), wymaganie szczegółowych wielokrokowych instrukcji przygotowania oraz dynamiczne skalowanie `max_output_tokens` i detekcja obcięcia odpowiedzi.
+- [x] **Opcja 3 (`src/lib/ai/recipe-instructions.ts`, `POST /api/meal-plans/commit-draft`, `AutoPlannerDialog`):** Opcjonalny przełącznik „Wygeneruj szczegółowe przepisy AI dla nowych potraw” (domyślnie wyłączony) z rate-limitingiem AI, równoległym rozwijaniem opisów krok po kroku wyłącznie z istniejących składników (bez ich zmiany) oraz bezpiecznym fallbackiem.
+- [x] Aktualizacja dokumentacji (`docs/01-PRD.md`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md`).
+- [x] Weryfikacja: `npx tsc --noEmit`, `npm test` oraz `npm run build` przechodzą bez błędów.

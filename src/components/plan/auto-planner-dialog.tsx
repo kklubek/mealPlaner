@@ -108,12 +108,15 @@ export function AutoPlannerDialog({
   const [usedModel, setUsedModel] = React.useState<string | null>(null);
   const [draftEntries, setDraftEntries] = React.useState<DraftEntryDto[]>([]);
   const [saveNewDishesToLibrary, setSaveNewDishesToLibrary] = React.useState(true);
+  const [expandNewDishInstructions, setExpandNewDishInstructions] =
+    React.useState(false);
   const [overwriteExistingSlots, setOverwriteExistingSlots] = React.useState(false);
 
   React.useEffect(() => {
     if (open) {
       setStartDate(defaultStartDate);
       setError(null);
+      setExpandNewDishInstructions(false);
     }
   }, [open, defaultStartDate]);
 
@@ -184,6 +187,7 @@ export function AutoPlannerDialog({
           draftKey: `${item.date}-${item.slot}-${idx}`,
         })),
       );
+      setExpandNewDishInstructions(false);
       setStep("draft");
     } catch {
       setError("Błąd połączenia z serwerem podczas generowania planu.");
@@ -216,11 +220,29 @@ export function AutoPlannerDialog({
     });
   }
 
+  const uniqueNewAiDishesCount = React.useMemo(() => {
+    const names = new Set<string>();
+    for (const entry of draftEntries) {
+      if (entry.sourceType === "AI_NEW" && entry.newDish) {
+        const key = entry.newDish.name.trim().toLowerCase();
+        if (key) {
+          names.add(key);
+        }
+      }
+    }
+    return names.size;
+  }, [draftEntries]);
+
   async function handleCommitDraft() {
     if (draftEntries.length === 0) {
       setError("Plan jest pusty. Wróć do konfiguratora lub dodaj pozycje.");
       return;
     }
+
+    const shouldExpandInstructions =
+      saveNewDishesToLibrary &&
+      expandNewDishInstructions &&
+      uniqueNewAiDishesCount > 0;
 
     setError(null);
     setIsCommitting(true);
@@ -232,6 +254,7 @@ export function AutoPlannerDialog({
         body: JSON.stringify({
           saveNewDishesToLibrary,
           overwriteExistingSlots,
+          expandNewDishInstructions: shouldExpandInstructions,
           entries: draftEntries.map((entry) => ({
             date: entry.date,
             slot: entry.slot,
@@ -248,6 +271,8 @@ export function AutoPlannerDialog({
       const data = (await response.json()) as {
         createdEntriesCount?: number;
         createdDishesCount?: number;
+        expandedDishesCount?: number;
+        expansionFailedCount?: number;
         error?: string;
       };
       if (!response.ok) {
@@ -261,9 +286,24 @@ export function AutoPlannerDialog({
           ? ` oraz zapisano ${data.createdDishesCount} nowych potraw w bazie`
           : "";
 
+      let expandedMsg = "";
+      if (shouldExpandInstructions) {
+        const expandedCount = data.expandedDishesCount ?? 0;
+        const failedCount = data.expansionFailedCount ?? 0;
+        if (expandedCount > 0 && failedCount > 0) {
+          expandedMsg = ` (rozwinięto szczegółowe przepisy dla ${expandedCount} potraw; dla ${failedCount} zachowano opis z planu)`;
+        } else if (expandedCount > 0) {
+          expandedMsg = ` (rozwinięto szczegółowe przepisy dla ${expandedCount} potraw)`;
+        } else if (failedCount > 0) {
+          expandedMsg =
+            " (nie udało się rozwinąć szczegółowych przepisów — zachowano podstawowe opisy z planu)";
+        }
+      }
+
+      setExpandNewDishInstructions(false);
       setStep("config");
       onOpenChange(false);
-      onCommitted(`${entriesMsg}${dishesMsg}.`);
+      onCommitted(`${entriesMsg}${dishesMsg}${expandedMsg}.`);
     } catch {
       setError("Błąd połączenia z serwerem podczas zatwierdzania planu.");
     } finally {
@@ -637,7 +677,7 @@ export function AutoPlannerDialog({
             )}
           </div>
 
-          <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/40 p-3">
+          <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/40 p-3">
             <div className="flex items-center justify-between gap-3">
               <Label htmlFor="draft-save-library" className="text-xs sm:text-sm">
                 Zapisz nowe propozycje AI w domowej bazie potraw
@@ -645,9 +685,34 @@ export function AutoPlannerDialog({
               <Switch
                 id="draft-save-library"
                 checked={saveNewDishesToLibrary}
-                onCheckedChange={setSaveNewDishesToLibrary}
+                onCheckedChange={(checked) => {
+                  setSaveNewDishesToLibrary(checked);
+                  if (!checked) {
+                    setExpandNewDishInstructions(false);
+                  }
+                }}
               />
             </div>
+            {uniqueNewAiDishesCount > 0 ? (
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-0.5">
+                  <Label htmlFor="draft-expand-instructions" className="text-xs sm:text-sm">
+                    Wygeneruj szczegółowe przepisy AI dla nowych potraw
+                  </Label>
+                  <p className="text-[11px] text-[var(--muted-foreground)]">
+                    Osobne zapytania AI rozwiną opis krok po kroku dla {uniqueNewAiDishesCount}{" "}
+                    nowych potraw dokładnie pod ich składniki (bez ich zmiany). Zapis potrwa
+                    dłużej.
+                  </p>
+                </div>
+                <Switch
+                  id="draft-expand-instructions"
+                  disabled={!saveNewDishesToLibrary || isCommitting}
+                  checked={saveNewDishesToLibrary && expandNewDishInstructions}
+                  onCheckedChange={setExpandNewDishInstructions}
+                />
+              </div>
+            ) : null}
             <div className="flex items-center justify-between gap-3">
               <Label htmlFor="draft-overwrite" className="text-xs sm:text-sm">
                 Zastąp istniejące posiłki w tych samych slotach
@@ -677,7 +742,11 @@ export function AutoPlannerDialog({
             >
               <Check className="h-4 w-4" aria-hidden="true" />
               {isCommitting
-                ? "Zapisywanie planu..."
+                ? saveNewDishesToLibrary &&
+                  expandNewDishInstructions &&
+                  uniqueNewAiDishesCount > 0
+                  ? "Rozwijanie przepisów AI i zapisywanie..."
+                  : "Zapisywanie planu..."
                 : "Zatwierdź i wpisz do kalendarza"}
             </Button>
           </div>

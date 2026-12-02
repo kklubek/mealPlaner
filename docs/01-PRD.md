@@ -163,7 +163,7 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
    - Pole tekstowe: **„Dodatkowe uwagi”** (np. „w środę mamy gości – zrób 6 porcji”, „w sobotę coś szybkiego”).
 2. **Przepływ backendowy:**
    - Backend pobiera kompaktową listę potraw Rodziny (`id`, `name`, `category`, `tags`, `defaultServings`, `prepTimeMinutes`, `lastUsedDate`) oraz istniejące wpisy z ostatnich 14 dni.
-   - Wysyła ustrukturyzowane zapytanie do Responses API (Structured Output z `zod`).
+   - Wysyła ustrukturyzowane zapytanie do Responses API (Structured Output z `zod`). Schemat odpowiedzi AI deduplikuje nowe potrawy w tablicy `newDishes` (powiązanej przez klucz referencyjny `newDishKey` we wpisach `entries`, dzięki czemu dania planowane na 2 dni nie powielają składników i opisu), dynamicznie skaluje limit tokenów wyjściowych oraz wymaga wielokrokowego opisu przygotowania spójnego ze składnikami.
    - Dla pozycji wskazanych jako `FROM_DB` backend weryfikuje w bazie, czy `dishId` faktycznie należy do `session.familyId` (ochrona przed halucynacją ID lub IDOR).
 3. **Okno podglądu (Draft):**
    - Wyświetla proponowany plan dzień po dniu.
@@ -172,7 +172,8 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
      - podmienić potrawę w dowolnym slocie na inną z domowej bazy,
      - usunąć propozycję z wybranego slotu,
      - zmienić liczbę porcji lub oznaczenie „Dzień 2 (z wczoraj)”,
-     - zaznaczyć/odznaczyć opcję **„Zapisz nowe propozycje AI w domowej bazie potraw”** (domyślnie włączona, aby kalendarz opierał się na zapisanych potrawach).
+     - zaznaczyć/odznaczyć opcję **„Zapisz nowe propozycje AI w domowej bazie potraw”** (domyślnie włączona, aby kalendarz opierał się na zapisanych potrawach),
+     - włączyć opcjonalny przełącznik (domyślnie wyłączony) **„Wygeneruj szczegółowe przepisy AI dla nowych potraw”**, który podczas zatwierdzania planu równolegle generuje dokładne przepisy krok po kroku wyłącznie na bazie zapisanych składników (bez ich modyfikacji).
    - Przycisk **„Zatwierdź i wpisz do kalendarza”** zapisuje (opcjonalnie) nowe potrawy i tworzy wpisy w kalendarzu w jednej transakcji bazodanowej (z opcją nadpisania lub zachowania już istniejących slotów).
 
 ---
