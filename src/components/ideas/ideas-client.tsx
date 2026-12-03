@@ -572,21 +572,21 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
       {/* Zwijany pasek podsumowania filtrów (pojawia się po wygenerowaniu wyników) */}
       {!filtersExpanded && ideas.length > 0 ? (
         <Card className="border-emerald-200/80 bg-[var(--accent)]/40">
-          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-white text-[var(--primary)] ring-1 ring-emerald-200/80">
+          <CardContent className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3.5">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[var(--primary)] shadow-xs ring-1 ring-emerald-200/80">
                 <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
               </span>
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs font-semibold uppercase tracking-wide text-emerald-900">
                   Aktywne kryteria
                 </p>
-                <p className="text-sm font-medium text-[var(--foreground)]">
+                <p className="truncate text-sm font-medium text-[var(--foreground)]">
                   {filterSummaryParts.join(" · ")}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
