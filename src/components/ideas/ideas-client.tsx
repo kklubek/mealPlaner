@@ -78,12 +78,30 @@ interface WebSourceDto {
 }
 
 interface IdeasApiResponse {
+  jobId?: string;
+  activeJobId?: string;
+  status?: "PENDING" | "COMPLETED" | "FAILED";
   ideas?: IdeaItemDto[];
   webSources?: WebSourceDto[];
   webSearchFallbackUsed?: boolean;
   model?: string;
   usedTasteProfile?: boolean;
   error?: string;
+}
+
+const IDEAS_JOB_STORAGE_KEY = "meal-planner-active-ideas-job-id";
+const POLL_INTERVAL_MS = 2500;
+
+async function readJsonSafely<T>(response: Response): Promise<T | null> {
+  try {
+    const raw = await response.text();
+    if (!raw) {
+      return null;
+    }
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
 }
 
 const CUISINE_PRESETS = [
@@ -145,12 +163,14 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
 
   const [filtersExpanded, setFiltersExpanded] = React.useState(true);
   const [isLoading, setIsLoading] = React.useState(false);
+  const [activeJobId, setActiveJobId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [ideas, setIdeas] = React.useState<IdeaItemDto[]>([]);
   const [webSources, setWebSources] = React.useState<WebSourceDto[]>([]);
   const [webSearchFallbackUsed, setWebSearchFallbackUsed] = React.useState(false);
   const [usedModel, setUsedModel] = React.useState<string | null>(null);
   const [seenTitles, setSeenTitles] = React.useState<string[]>([]);
+  const pendingLoadMoreRef = React.useRef(false);
 
   // Map idea index -> saved dishId
   const [savedDishIds, setSavedDishIds] = React.useState<Record<number, string>>({});
@@ -178,10 +198,166 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
     });
   }
 
+  const clearStoredJobId = React.useCallback(() => {
+    try {
+      window.sessionStorage.removeItem(IDEAS_JOB_STORAGE_KEY);
+    } catch {
+      // Ignore storage failures in private browsing
+    }
+  }, []);
+
+  const persistJobId = React.useCallback((jobId: string) => {
+    try {
+      window.sessionStorage.setItem(IDEAS_JOB_STORAGE_KEY, jobId);
+    } catch {
+      // Ignore storage failures in private browsing
+    }
+  }, []);
+
+  // Resume active background ideas job after page reload or iOS backgrounding
+  React.useEffect(() => {
+    let cancelled = false;
+
+    async function checkActiveJob() {
+      let storedJobId: string | null = null;
+      try {
+        storedJobId = window.sessionStorage.getItem(IDEAS_JOB_STORAGE_KEY);
+      } catch {
+        storedJobId = null;
+      }
+
+      if (storedJobId) {
+        if (!cancelled) {
+          setActiveJobId(storedJobId);
+          setIsLoading(true);
+        }
+        return;
+      }
+
+      try {
+        const response = await fetch("/api/ai/ideas", { cache: "no-store" });
+        const data = await readJsonSafely<{ activeJob?: { jobId: string } | null }>(
+          response,
+        );
+        if (!cancelled && response.ok && data?.activeJob?.jobId) {
+          persistJobId(data.activeJob.jobId);
+          setActiveJobId(data.activeJob.jobId);
+          setIsLoading(true);
+        }
+      } catch {
+        // Ignore silent background check failures
+      }
+    }
+
+    void checkActiveJob();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [persistJobId]);
+
+  React.useEffect(() => {
+    if (!activeJobId) {
+      return;
+    }
+
+    let cancelled = false;
+    let inFlight = false;
+
+    async function pollJobStatus() {
+      if (cancelled || inFlight || !activeJobId) {
+        return;
+      }
+      inFlight = true;
+      try {
+        const response = await fetch(
+          `/api/ai/ideas/${encodeURIComponent(activeJobId)}`,
+          { cache: "no-store" },
+        );
+        const data = await readJsonSafely<IdeasApiResponse>(response);
+
+        if (cancelled) {
+          return;
+        }
+
+        if (response.status === 404) {
+          clearStoredJobId();
+          setActiveJobId(null);
+          setIsLoading(false);
+          setError(data?.error ?? "Nie znaleziono zadania generowania pomysłów.");
+          return;
+        }
+
+        if (!response.ok || !data) {
+          // Transient gateway/network issue: keep polling
+          return;
+        }
+
+        if (data.status === "PENDING") {
+          return;
+        }
+
+        clearStoredJobId();
+        setActiveJobId(null);
+        setIsLoading(false);
+
+        if (data.status === "FAILED" || !data.ideas) {
+          setError(data.error ?? "Nie udało się wygenerować propozycji posiłków.");
+          return;
+        }
+
+        const isLoadMore = pendingLoadMoreRef.current;
+        pendingLoadMoreRef.current = false;
+
+        setIdeas(data.ideas);
+        setWebSources(data.webSources ?? []);
+        setWebSearchFallbackUsed(Boolean(data.webSearchFallbackUsed));
+        setUsedModel(data.model ?? null);
+        setSavedDishIds({});
+        setFiltersExpanded(false);
+
+        const newTitles = data.ideas.map((item) => item.name);
+        setSeenTitles((prev) => {
+          const base = isLoadMore ? prev : [];
+          const combined = [...base, ...newTitles];
+          return Array.from(new Set(combined)).slice(-30);
+        });
+      } catch {
+        // Tolerate offline / suspended tab errors during polling
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    void pollJobStatus();
+    const intervalId = window.setInterval(() => {
+      void pollJobStatus();
+    }, POLL_INTERVAL_MS);
+
+    function handleResume() {
+      if (document.visibilityState === "visible") {
+        void pollJobStatus();
+      }
+    }
+
+    window.addEventListener("focus", handleResume);
+    window.addEventListener("online", handleResume);
+    document.addEventListener("visibilitychange", handleResume);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", handleResume);
+      window.removeEventListener("online", handleResume);
+      document.removeEventListener("visibilitychange", handleResume);
+    };
+  }, [activeJobId, clearStoredJobId]);
+
   async function runGeneration(isLoadMore: boolean) {
     setError(null);
     setCalendarSuccess(null);
     setIsLoading(true);
+    pendingLoadMoreRef.current = isLoadMore;
 
     const excludeTitles = isLoadMore ? seenTitles.slice(-30) : [];
 
@@ -208,9 +384,26 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
         }),
       });
 
-      const data = (await response.json()) as IdeasApiResponse;
-      if (!response.ok || !data.ideas) {
-        setError(data.error ?? "Nie udało się wygenerować propozycji posiłków.");
+      const data = await readJsonSafely<IdeasApiResponse>(response);
+
+      if (response.status === 409 && data?.activeJobId) {
+        persistJobId(data.activeJobId);
+        setActiveJobId(data.activeJobId);
+        return;
+      }
+
+      if (response.ok && data?.jobId) {
+        persistJobId(data.jobId);
+        setActiveJobId(data.jobId);
+        return;
+      }
+
+      if (!response.ok || !data?.ideas) {
+        setIsLoading(false);
+        setError(
+          data?.error ??
+            `Nie udało się wygenerować propozycji posiłków (HTTP ${response.status}).`,
+        );
         return;
       }
 
@@ -220,6 +413,7 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
       setUsedModel(data.model ?? null);
       setSavedDishIds({});
       setFiltersExpanded(false);
+      setIsLoading(false);
 
       const newTitles = data.ideas.map((item) => item.name);
       setSeenTitles((prev) => {
@@ -228,9 +422,8 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
         return Array.from(new Set(combined)).slice(-30);
       });
     } catch {
-      setError("Błąd połączenia z serwerem podczas wywołania AI.");
-    } finally {
       setIsLoading(false);
+      setError("Błąd połączenia z serwerem podczas wywołania AI.");
     }
   }
 

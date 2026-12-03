@@ -30,7 +30,9 @@ mealPlaner/
 │       │   └── migration.sql
 │       ├── 20261130000001_meal_plan_custom_title/
 │       │   └── migration.sql
-│       └── 20261202000000_ai_meal_plan_jobs/
+│       ├── 20261202000000_ai_meal_plan_jobs/
+│       │   └── migration.sql
+│       └── 20261203000000_ai_ideas_jobs/
 │           └── migration.sql
 ├── public/
 │   ├── manifest.json
@@ -76,7 +78,9 @@ mealPlaner/
 │   │       │   ├── models/route.ts    # GET pobranie i filtrowanie modeli OpenAI
 │   │       │   ├── test/route.ts      # POST test połączenia z wybranym modelem
 │   │       │   ├── dishes/enrich/route.ts
-│   │       │   ├── ideas/route.ts
+│   │       │   ├── ideas/
+│   │       │   │   ├── route.ts       # GET aktywne zadanie, POST zlecenie pomysłów w tle (202)
+│   │       │   │   └── [jobId]/route.ts # GET status zadania i wygenerowane pomysły AI
 │   │       │   └── meal-plan/
 │   │       │       ├── route.ts       # GET aktywne zadanie, POST zlecenie planu w tle (202)
 │   │       │       └── [jobId]/route.ts # GET status zadania i wynik Draftu AI
@@ -116,6 +120,7 @@ mealPlaner/
 │       │   ├── client.ts              # Fabryka getOpenAiClient(familyId) + resolveAiModel(familyId)
 │       │   ├── models.ts              # Filtrowanie i sortowanie modeli OpenAI
 │       │   ├── links.ts               # Deterministyczne linki wyszukiwania (Google, Kwestia Smaku, AniaGotuje)
+│       │   ├── ideas-runner.ts        # Wykonanie zadań Generatora Pomysłów w tle + wygaszanie + walidacja wyniku
 │       │   ├── meal-plan-runner.ts    # Wykonanie zadań Auto-Planera w tle + wygaszanie + parseStoredDraft
 │       │   ├── recipe-instructions.ts # Rozwijanie szczegółowych przepisów krok po kroku wyłącznie z istniejących składników
 │       │   └── schemas.ts             # Schematy zod dla Structured Outputs
@@ -215,6 +220,7 @@ model Family {
   mealPlan       MealPlanEntry[]
   shoppingLists  ShoppingList[]
   aiMealPlanJobs AiMealPlanJob[]
+  aiIdeasJobs    AiIdeasJob[]
 }
 
 model User {
@@ -335,6 +341,24 @@ model AiMealPlanJob {
   @@index([familyId, createdAt])
   @@index([familyId, status])
 }
+
+model AiIdeasJob {
+  id           String      @id @default(cuid())
+  familyId     String
+  createdById  String?
+  status       AiJobStatus @default(PENDING)
+  model        String?
+  resultJson   Json?
+  errorMessage String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  completedAt  DateTime?
+
+  family       Family      @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@index([familyId, createdAt])
+  @@index([familyId, status])
+}
 ```
 
 ---
@@ -360,7 +384,8 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 | `/api/dishes` | `GET`, `POST` | Sesja + Rodzina | Standardowy | Lista potraw (szukanie, kategoria, tagi) oraz tworzenie potrawy ze składnikami |
 | `/api/dishes/[id]` | `GET`, `PATCH`, `DELETE` | Sesja + Rodzina | Standardowy | Szczegóły, edycja i usuwanie potrawy (zawsze z `where: { id, familyId }`) |
 | `/api/ai/dishes/enrich` | `POST` | Sesja + Rodzina | Tak (Family) | Uzupełnienie składników i przepisu dla potrawy przez Responses API |
-| `/api/ai/ideas` | `POST` | Sesja + Rodzina | Tak (Family) | Generator 5 pomysłów AI (tryb składnikowy `INGREDIENTS` lub odkrywania smaków `TASTE_DISCOVERY` z opcją profilu smaków Rodziny i `excludeTitles`) + linki hybrydowe + opcjonalny `web_search` |
+| `/api/ai/ideas` | `GET`, `POST` | Sesja + Rodzina | Tak (Family) | `GET`: sprawdzenie aktywnego zadania w tle; `POST`: zlecenie 5 pomysłów AI w tle (`202 Accepted` + `jobId`, `409` przy aktywnym zadaniu) |
+| `/api/ai/ideas/[jobId]` | `GET` | Sesja + Rodzina | Brak (polling) | Pobranie statusu zadania (`PENDING` / `COMPLETED` / `FAILED`) i wygenerowanych pomysłów z `Cache-Control: no-store` |
 | `/api/meal-plans` | `GET`, `POST` | Sesja + Rodzina | Standardowy | Pobranie kalendarza z zakresu dat; dodanie wpisu posiłku |
 | `/api/meal-plans/[id]` | `PATCH`, `DELETE` | Sesja + Rodzina | Standardowy | Zmiana porcji, flagi `isLeftover`, daty/slotu lub usunięcie wpisu |
 | `/api/meal-plans/copy` | `POST` | Sesja + Rodzina | Standardowy | Skopiowanie wpisu na kolejny dzień (opcjonalnie z `isLeftover = true`) |

@@ -71,6 +71,7 @@ model Family {
   mealPlan       MealPlanEntry[]
   shoppingLists  ShoppingList[]
   aiMealPlanJobs AiMealPlanJob[]
+  aiIdeasJobs    AiIdeasJob[]
 }
 
 model User {
@@ -175,6 +176,24 @@ model ShoppingListItem {
 }
 
 model AiMealPlanJob {
+  id           String      @id @default(cuid())
+  familyId     String
+  createdById  String?
+  status       AiJobStatus @default(PENDING)
+  model        String?
+  resultJson   Json?
+  errorMessage String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  completedAt  DateTime?
+
+  family       Family      @relation(fields: [familyId], references: [id], onDelete: Cascade)
+
+  @@index([familyId, createdAt])
+  @@index([familyId, status])
+}
+
+model AiIdeasJob {
   id           String      @id @default(cuid())
   familyId     String
   createdById  String?
