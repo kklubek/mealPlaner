@@ -13,6 +13,8 @@
   1. Odhacz wykonane punkty (`- [x]`) w `docs/04-TASKS.md`.
   2. Zaktualizuj `docs/05-CONTEXT.md` o bieżący status i ewentualne nowe decyzje (ADR).
   3. Zaktualizuj `docs/02-ARCHITECTURE.md`, jeśli zmienił się schemat `schema.prisma`, endpointy API lub konfiguracja Dockera.
+  4. Zaktualizuj `README.md`, jeśli zmieniły się funkcje aplikacji, zmienne środowiskowe lub sposób uruchomienia/wdrożenia.
+  5. Podbij wersję SemVer w `package.json` oraz dopisz zmiany do `CHANGELOG.md` i `src/lib/changelog.ts` (przy nowych funkcjach, poprawkach lub zmianach przełomowych).
 
 ## 3. Standardy kodu i architektury
 - **Język:** Interfejs użytkownika, komunikaty błędów/walidacji oraz dokumentacja w `docs/` muszą być w **języku polskim**. Kod, nazwy zmiennych i komentarze techniczne – po angielsku.

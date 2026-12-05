@@ -109,7 +109,9 @@
    - uruchom `npx tsc --noEmit` oraz `npm run build` i napraw wszystkie błędy,
    - odhacz wykonane pozycje (`- [x]`) w `docs/04-TASKS.md`,
    - zaktualizuj status i ewentualne nowe ADR w `docs/05-CONTEXT.md`,
-   - zaktualizuj `docs/02-ARCHITECTURE.md`, jeśli zmienił się schemat `schema.prisma`, endpointy API lub konfiguracja Dockera.
+   - zaktualizuj `docs/02-ARCHITECTURE.md`, jeśli zmienił się schemat `schema.prisma`, endpointy API lub konfiguracja Dockera,
+   - zaktualizuj `README.md`, jeśli zmieniły się funkcje aplikacji, zmienne środowiskowe lub sposób uruchomienia/wdrożenia,
+   - podbij wersję SemVer w `package.json` oraz dopisz zmiany do `CHANGELOG.md` i `src/lib/changelog.ts` (przy nowych funkcjach, poprawkach lub zmianach przełomowych).
 4. **Nigdy nie omijaj zasad OWASP** z `docs/03-SECURITY.md` ani reguł z `AGENTS.md`.
 
 ---
