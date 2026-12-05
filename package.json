@@ -1,6 +1,8 @@
 {
   "name": "planer-posilkow",
   "version": "1.3.0",
+  "author": "Krzysztof Klubek (kklubek)",
+  "license": "AGPL-3.0-only",
   "private": true,
   "scripts": {
     "dev": "next dev",

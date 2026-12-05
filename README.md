@@ -134,3 +134,11 @@ Szczegółowa specyfikacja, architektura, model zagrożeń OWASP i historia decy
 - [docs/03-SECURITY.md](docs/03-SECURITY.md) – wymagania i checklista OWASP Top 10
 - [docs/04-TASKS.md](docs/04-TASKS.md) – plan wdrożenia i checklista etapów
 - [docs/05-CONTEXT.md](docs/05-CONTEXT.md) – Baza Kontekstu i rejestr decyzji ADR
+
+---
+
+## Licencja
+
+Copyright (c) 2026 Krzysztof Klubek (`kklubek`)
+
+Projekt jest udostępniany na licencji **GNU Affero General Public License v3.0 (AGPL-3.0)** — szczegóły w pliku [LICENSE](LICENSE).
