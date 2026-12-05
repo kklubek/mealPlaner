@@ -1,0 +1,70 @@
+import packageJson from "../../package.json";
+
+export const APP_VERSION: string = packageJson.version;
+
+export interface ChangelogRelease {
+  version: string;
+  date: string;
+  title: string;
+  summary: string;
+  added?: string[];
+  improved?: string[];
+  fixed?: string[];
+}
+
+export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
+  {
+    version: "1.3.0",
+    date: "2026-12-05",
+    title: "Wersjonowanie, Changelog i stabilniejszy Generator Pomysłów AI",
+    summary:
+      "Wprowadzono wbudowaną historię zmian oraz przeniesiono Generator Pomysłów AI na odporne zadania w tle.",
+    added: [
+      "Wersjonowanie aplikacji (SemVer) widoczne w panelu bocznym i zakładce Rodzina oraz dedykowany widok historii zmian (/changelog).",
+      "Asynchroniczne zadania w tle (AiIdeasJob) dla Generatora Pomysłów AI z automatycznym odświeżaniem statusu i wznowieniem po odblokowaniu ekranu.",
+    ],
+    fixed: [
+      "Wyrównanie oraz symetryczne odstępy paska „Aktywne kryteria” w Generatorze Pomysłów AI.",
+      "Bezpieczne parsowanie odpowiedzi HTTP w kliencie /ideas zamiast ogólnego błędu połączenia przy niestandardowych odpowiedziach proxy.",
+    ],
+  },
+  {
+    version: "1.2.0",
+    date: "2026-12-02",
+    title: "Asynchroniczny Auto-Planer AI w tle",
+    summary:
+      "Generowanie planu tygodniowego stało się odporne na wygaszenie ekranu iOS oraz limity czasu proxy.",
+    added: [
+      "Kolejkowanie zadań Auto-Planera w bazie PostgreSQL (AiMealPlanJob) z odpytywaniem statusu, przywracaniem po odświeżeniu strony i banerem postępu w kalendarzu.",
+      "Obsługa Screen Wake Lock podczas oczekiwania na wygenerowanie planu.",
+    ],
+  },
+  {
+    version: "1.1.0",
+    date: "2026-12-02",
+    title: "Redesign „Warm Culinary Modern” i pełniejsze przepisy AI",
+    summary:
+      "Odświeżono interfejs na desktop i mobile oraz rozszerzono jakość przepisów generowanych przez Auto-Planer.",
+    added: [
+      "Deduplikacja nowych potraw w Drafcie Auto-Planera oraz opcjonalne 2-etapowe rozwijanie szczegółowych instrukcji krok po kroku.",
+      "Tryb gotowania w szczegółach potrawy z przelicznikiem porcji na żywo i interaktywną listą składników.",
+    ],
+    improved: [
+      "Nowy system wizualny z typografią Fraunces i Plus Jakarta Sans, 3-progowym układem Planera oraz paskiem postępu na Liście Zakupów.",
+    ],
+  },
+  {
+    version: "1.0.0",
+    date: "2026-12-02",
+    title: "Pierwsze wydanie Planera Posiłków",
+    summary:
+      "Kompletna aplikacja rodzinna do planowania posiłków, zarządzania przepisami i tworzenia list zakupów.",
+    added: [
+      "Konta użytkowników, model Rodziny (OWNER / MEMBER), kody zaproszeń oraz opcjonalny kod dostępu serwera.",
+      "Książka kucharska z uzupełnianiem składników i przepisów przez OpenAI Responses API.",
+      "Generator Pomysłów AI (tryb składnikowy oraz odkrywanie smaków z profilem Rodziny).",
+      "Kalendarz posiłków z gotowaniem na 2 dni (isLeftover) i Auto-Planerem tygodniowym AI.",
+      "Inteligentna Lista Zakupów z automatyczną agregacją jednostek, Trybem Sklepu oraz instalacją PWA.",
+    ],
+  },
+] as const;

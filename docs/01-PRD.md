@@ -234,7 +234,9 @@ Aplikacja używa wspólnego layoutu z adaptacyjną nawigacją po zalogowaniu i d
 7. **`/family` (Rodzina i Ustawienia AI):**
    - Sekcja informacyjna Rodziny (nazwa, kod zaproszenia z kopiowaniem i rotacją dla `OWNER`, lista członków).
    - Sekcja **„Ustawienia AI”** (pobranie listy modeli z OpenAI, wybór z listy lub własne ID modelu, test połączenia z AI).
-   - Przycisk wylogowania i informacje o koncie zalogowanego użytkownika.
+   - Przycisk wylogowania, informacje o koncie zalogowanego użytkownika oraz sekcja „O aplikacji” z numerem wersji i linkiem do `/changelog`.
+8. **`/changelog` (Historia zmian i wersjonowanie):**
+   - Dedykowany ekran prezentujący aktualną wersję aplikacji (SemVer z `package.json`) oraz chronologiczną listę wydań pogrupowaną na *Nowości*, *Ulepszenia* i *Poprawki*. Dostępny również z poziomu stopki bocznego panelu nawigacji.
 
 ### Wymagania PWA
 - Kompletny `manifest.webmanifest` / `manifest.json` (nazwa: „Planer Posiłków”, `short_name`: „Planer”, `lang: "pl"`, `display: "standalone"`, `start_url: "/plan"`).

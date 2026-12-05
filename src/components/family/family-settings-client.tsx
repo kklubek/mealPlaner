@@ -1,11 +1,13 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { FamilyRole } from "@prisma/client";
 import {
   Check,
   Copy,
+  History,
   LogOut,
   RefreshCw,
   Sparkles,
@@ -13,9 +15,10 @@ import {
   UserMinus,
   Users,
 } from "lucide-react";
+import { APP_VERSION } from "@/lib/changelog";
 import { FAMILY_ROLE_LABELS } from "@/lib/labels";
 import { getUserInitials } from "@/lib/ui-theme";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -672,6 +675,29 @@ export function FamilySettingsClient({
             <LogOut className="h-4 w-4" aria-hidden="true" />
             Wyloguj się
           </Button>
+        </CardContent>
+      </Card>
+
+      {/* Wersja aplikacji i historia zmian */}
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle>O aplikacji</CardTitle>
+              <CardDescription>
+                Aktualna wersja Planera Posiłków oraz dziennik wprowadzonych zmian.
+              </CardDescription>
+            </div>
+            <Badge variant="outline" className="font-mono">
+              v{APP_VERSION}
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <Link href="/changelog" className={buttonVariants({ variant: "outline" })}>
+            <History className="h-4 w-4" aria-hidden="true" />
+            Zobacz historię zmian
+          </Link>
         </CardContent>
       </Card>
 

@@ -7,6 +7,7 @@ const PROTECTED_PAGE_PREFIXES = [
   "/ideas",
   "/shopping",
   "/family",
+  "/changelog",
   "/onboarding",
 ];
 

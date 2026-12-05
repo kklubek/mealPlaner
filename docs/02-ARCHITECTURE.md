@@ -60,7 +60,8 @@ mealPlaner/
 │   │   │   │   └── [id]/page.tsx
 │   │   │   ├── ideas/page.tsx
 │   │   │   ├── shopping/page.tsx
-│   │   │   └── family/page.tsx
+│   │   │   ├── family/page.tsx
+│   │   │   └── changelog/page.tsx
 │   │   └── api/
 │   │       ├── health/route.ts
 │   │       ├── auth/
@@ -129,10 +130,12 @@ mealPlaner/
 │       ├── date-utils.ts              # Czyste helpery dat UTC (YYYY-MM-DD) i polskie nazwy dni
 │       ├── utils.ts                   # Helper cn() (clsx + tailwind-merge)
 │       ├── ui-theme.ts                # Spójna mapa kolorów i ikon domenowych (sloty, kategorie, działy)
+│       ├── changelog.ts               # Wersja aplikacji (z package.json) oraz strukturalny dziennik zmian
 │       └── labels.ts                  # Polskie etykiety enumów i stałe UI
 ├── Dockerfile
 ├── docker-entrypoint.sh
 ├── docker-compose.yml
+├── CHANGELOG.md
 ├── .env.example
 ├── README.md
 ├── next.config.ts

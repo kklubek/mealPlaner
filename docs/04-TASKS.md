@@ -174,3 +174,11 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Endpointy API (`GET/POST /api/ai/meal-plan` oraz `GET /api/ai/meal-plan/[jobId]`):** Tworzenie zadania w bazie i uruchomienie w tle przez `after()`, zwrot `202 Accepted` z `jobId`, wykrywanie aktywnego zadania Rodziny (`409` / `GET`), ścisła izolacja `familyId` i nagłówki `Cache-Control: no-store`.
 - [x] **UI i odporny polling (`AutoPlannerDialog`, `PlanClient`):** Zapisywanie `jobId` w `sessionStorage`, odporny polling co 2,5 s z natychmiastowym odświeżaniem przy `visibilitychange` / `focus` / `online` (po odblokowaniu iPhone'a), licznik czasu generowania, opcjonalny `navigator.wakeLock` oraz baner statusu w `PlanClient` po zamknięciu modalu.
 - [x] Aktualizacja dokumentacji (`docs/01-PRD.md`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md` + ADR-014) oraz weryfikacja (`npx prisma validate`, `npx prisma generate`, `npx tsc --noEmit`, `npm test`, `npm run build`).
+
+---
+
+## Usprawnienia po v1: Wersjonowanie SemVer i Changelog w aplikacji
+
+- [x] **Źródło prawdy wersji i rejestr zmian (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`):** Ustawienie wersji `1.3.0`, utworzenie pliku `CHANGELOG.md` oraz modułu `src/lib/changelog.ts` pobierającego `APP_VERSION` bezpośrednio z `package.json`.
+- [x] **Ekran `/changelog` i nawigacja (`src/app/(dashboard)/changelog/page.tsx`, `src/middleware.ts`, `AppShell`, `FamilySettingsClient`):** Chroniona trasa `/changelog`, link z numerem wersji w stopce panelu bocznego oraz karta „O aplikacji” w zakładce `Rodzina`.
+- [x] Aktualizacja dokumentacji (`docs/01-PRD.md`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md`) oraz weryfikacja (`npx tsc --noEmit`, `npm test`, `npm run build`).

@@ -1,0 +1,29 @@
+# Historia zmian (Changelog)
+
+Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
+
+## [1.3.0] - 2026-12-05
+
+### Nowości
+- **Wersjonowanie i Changelog w aplikacji:** Dodano numerację wersji SemVer (`package.json` + stopka nawigacji + zakładka `Rodzina`) oraz dedykowany ekran `/changelog` z historią wydań.
+- **Asynchroniczny Generator Pomysłów AI w tle (`AiIdeasJob`):** Przeniesiono generowanie propozycji w `/ideas` na zadania w tle (`after()` + polling co 2,5 s z wznowieniem po powrocie karty/odblokowaniu telefonu), eliminując błędy połączenia i limity czasu Cloudflare (100 s).
+
+### Poprawki
+- **Pasek „Aktywne kryteria” w Generatorze Pomysłów AI:** Poprawiono symetrię odstępów oraz wyrównanie ikony i przycisków po zwinięciu filtrów.
+- **Obsługa odpowiedzi błędów w kliencie AI:** Bezpieczne parsowanie JSON w `/ideas` zapobiega mylącemu komunikatowi błędu połączenia przy niestandardowych odpowiedziach serwera/proxy.
+
+## [1.2.0] - 2026-12-02
+
+### Nowości
+- **Asynchroniczny Auto-Planer AI w tle (`AiMealPlanJob`):** Generowanie planu tygodniowego działa w tle po stronie serwera z zapisem stanu w PostgreSQL, obsługą `sessionStorage`, `navigator.wakeLock` oraz banerem postępu w kalendarzu.
+
+## [1.1.0] - 2026-12-02
+
+### Nowości
+- **Szczegółowe przepisy w Auto-Planerze AI:** Deduplikacja nowych potraw (`newDishes`), dynamiczne skalowanie `max_output_tokens` oraz opcjonalne 2-etapowe rozwijanie instrukcji krok po kroku przy zatwierdzaniu Draftu.
+- **Redesign UI/UX „Warm Culinary Modern”:** Nowa typografia (`Fraunces` + `Plus Jakarta Sans`), paleta pergaminowo-zielona, 3-progowy widok Planera (desktop/tablet/mobile), pasek postępu w Zakupach oraz tryb gotowania z przelicznikiem porcji w Książce kucharskiej.
+
+## [1.0.0] - 2026-12-02
+
+### Nowości
+- **Pierwsze wydanie produkcyjne (Etapy 1–7):** Autoryzacja i wielorodzinny model z opcjonalnym `REGISTRATION_ACCESS_CODE`, ustawienia AI (dynamiczna lista modeli z OpenAI Responses API), Baza Potraw z uzupełnianiem AI, Generator Pomysłów AI (`INGREDIENTS` + `TASTE_DISCOVERY` + `web_search_preview`), Planer Posiłków z flagą `isLeftover`, Inteligentna Lista Zakupów z Trybem Sklepu, konfiguracja PWA oraz zabezpieczenia OWASP.

@@ -6,12 +6,14 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   BookOpen,
   CalendarDays,
+  History,
   LogOut,
   ShoppingCart,
   Sparkles,
   Users,
   UtensilsCrossed,
 } from "lucide-react";
+import { APP_VERSION } from "@/lib/changelog";
 import { cn } from "@/lib/utils";
 import { getUserInitials } from "@/lib/ui-theme";
 import { Button } from "@/components/ui/button";
@@ -134,6 +136,22 @@ export function AppShell({ familyName, userName, children }: AppShellProps) {
             <LogOut className="h-4 w-4" aria-hidden="true" />
             {isLoggingOut ? "Wylogowywanie..." : "Wyloguj się"}
           </Button>
+          <div className="mt-3 flex items-center justify-center">
+            <Link
+              href="/changelog"
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
+                pathname === "/changelog"
+                  ? "bg-[var(--accent)] text-[var(--accent-foreground)]"
+                  : "text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]",
+              )}
+            >
+              <History className="h-3 w-3" aria-hidden="true" />
+              <span className="font-mono">v{APP_VERSION}</span>
+              <span>·</span>
+              <span>Historia zmian</span>
+            </Link>
+          </div>
         </div>
       </aside>
 
@@ -145,7 +163,9 @@ export function AppShell({ familyName, userName, children }: AppShellProps) {
           </div>
           <div className="min-w-0">
             <p className="font-display truncate text-base font-bold leading-tight text-[var(--foreground)]">
-              {activeNav?.mobileTitle ?? "Planer Posiłków"}
+              {pathname === "/changelog"
+                ? "Historia zmian"
+                : activeNav?.mobileTitle ?? "Planer Posiłków"}
             </p>
             <p className="truncate text-[11px] font-medium text-[var(--muted-foreground)]">
               {familyName}

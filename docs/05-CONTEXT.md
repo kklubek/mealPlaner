@@ -19,7 +19,7 @@
 
 ## 2. Aktualny status projektu
 
-- **Bieżąca faza:** **Wersja v1 ukończona (Etapy 1–7 zrealizowane) + usprawnienia po v1 (szczegółowe przepisy w Auto-Planerze AI, redesign UI/UX „Warm Culinary Modern” oraz asynchroniczne generowanie planu AI w tle odporne na blokadę ekranu iOS i timeout Cloudflare).**
+- **Bieżąca faza:** **Wersja `1.3.0` — ukończona v1 (Etapy 1–7) + usprawnienia po v1 (szczegółowe przepisy w Auto-Planerze AI, redesign UI/UX „Warm Culinary Modern”, asynchroniczne zadania w tle `AiMealPlanJob` i `AiIdeasJob` oraz wersjonowanie SemVer i Changelog w aplikacji).**
 - **Kod aplikacji:** Wszystkie zaplanowane moduły wersji v1 zostały zaimplementowane: autoryzacja i wielorodzinny model z `REGISTRATION_ACCESS_CODE`, ustawienia AI (dynamiczny model z `openai.models.list()` i test Responses API), książka kucharska z uzupełnianiem AI i trybem gotowania (przelicznik porcji + checklista składników), Generator Pomysłów AI (`INGREDIENTS` + `TASTE_DISCOVERY` z profilem smaków Rodziny, zwijanymi filtrami, „Wyszukaj inne” i opcjonalnym `web_search_preview`), Planer Posiłków (układ desktop/tablet/mobile z kodowaniem kolorami slotów) + Auto-Planer AI Draft (z asynchronicznymi zadaniami `AiMealPlanJob` w tle i odpornym pollingiem, deduplikacją `newDishes`, szczegółowymi instrukcjami przygotowania oraz opcjonalnym 2-etapowym rozwijaniem przepisów przy zatwierdzaniu), Inteligentna Lista Zakupów z paskiem postępu, generatorem w modalu i Trybem Sklepu, konfiguracja PWA z ikonami oraz `README.md`. Audyt OWASP potwierdził brak `dangerouslySetInnerHTML`, `$queryRawUnsafe`, brak otwartego portu `5432`, użytkownika non-root `nextjs` oraz `0` luk krytycznych w `npm audit --omit=dev`.
 
 ### Tabela postępu etapów
