@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildRecentMealsContext,
+  computeMealPlanOutputBudget,
   computeMixingGuidance,
   dedupeTitles,
   extractKeyIngredients,
@@ -218,4 +219,63 @@ test("normalizeAiNewDish normalizuje pola i odrzuca zbyt krótkie nazwy", () => 
   assert.equal(valid.defaultServings, 2);
   assert.deepEqual(valid.tags, ["szybkie", "bez mięsa"]);
   assert.equal(valid.ingredients.length, 1);
+});
+
+test("computeMealPlanOutputBudget dobiera pełny budżet 16k i tryb zwięzły dla planu 7-dniowego w AI_ONLY/MIXED", () => {
+  const aiOnly7Days = computeMealPlanOutputBudget({
+    source: "AI_ONLY",
+    daysCount: 7,
+    slotsCount: 2,
+    mixingGuidance: {
+      estimatedUniqueMealsNeeded: 11,
+      maxFromDbUniqueDishes: 0,
+    },
+  });
+  assert.equal(aiOnly7Days.estimatedUniqueNewDishes, 11);
+  assert.equal(aiOnly7Days.initialMaxOutputTokens, 16000);
+  assert.equal(aiOnly7Days.useCompactInstructions, true);
+  assert.ok(aiOnly7Days.retryMaxOutputTokens >= 24000);
+
+  const mixed7DaysSmallDb = computeMealPlanOutputBudget({
+    source: "MIXED",
+    daysCount: 7,
+    slotsCount: 2,
+    mixingGuidance: {
+      estimatedUniqueMealsNeeded: 11,
+      maxFromDbUniqueDishes: 3,
+    },
+  });
+  assert.equal(mixed7DaysSmallDb.estimatedUniqueNewDishes, 8);
+  assert.equal(mixed7DaysSmallDb.initialMaxOutputTokens, 14120);
+  assert.equal(mixed7DaysSmallDb.useCompactInstructions, true);
+  assert.ok(mixed7DaysSmallDb.retryMaxOutputTokens >= 24000);
+});
+
+test("computeMealPlanOutputBudget obsługuje DB_ONLY oraz krótkie plany MIXED", () => {
+  const dbOnly7Days = computeMealPlanOutputBudget({
+    source: "DB_ONLY",
+    daysCount: 7,
+    slotsCount: 2,
+    mixingGuidance: {
+      estimatedUniqueMealsNeeded: 11,
+      maxFromDbUniqueDishes: 11,
+    },
+  });
+  assert.equal(dbOnly7Days.estimatedUniqueNewDishes, 0);
+  assert.equal(dbOnly7Days.initialMaxOutputTokens, 8000);
+  assert.equal(dbOnly7Days.retryMaxOutputTokens, 16000);
+  assert.equal(dbOnly7Days.useCompactInstructions, false);
+
+  const shortMixed = computeMealPlanOutputBudget({
+    source: "MIXED",
+    daysCount: 3,
+    slotsCount: 2,
+    mixingGuidance: {
+      estimatedUniqueMealsNeeded: 5,
+      maxFromDbUniqueDishes: 3,
+    },
+  });
+  assert.equal(shortMixed.estimatedUniqueNewDishes, 2);
+  assert.equal(shortMixed.useCompactInstructions, false);
+  assert.ok(shortMixed.initialMaxOutputTokens >= 12000);
 });

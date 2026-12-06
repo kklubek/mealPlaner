@@ -14,6 +14,17 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: "1.5.2",
+    date: "2026-12-06",
+    title: "Naprawa limitu długości przy generowaniu planu na 7 dni",
+    summary:
+      "Auto-Planer AI otrzymał większy budżet tokenów wyjściowych, zwięzły format dla dłuższych planów oraz automatyczne ponowienie przy modelach z rozumowaniem.",
+    fixed: [
+      "Usunięto błąd „Wygenerowany plan przekroczył limit długości odpowiedzi AI” podczas planowania na 7 dni (większy budżet tokenów wyjściowych w computeMealPlanOutputBudget oraz zwięzłe przepisy w większych planach).",
+      "Dodano automatyczne ponowienie w trybie bardzo zwięzłym po przekroczeniu max_output_tokens (z wyższym limitem do 32 000 tokenów i obniżeniem reasoning.effort do low dla modeli zużywających reasoning_tokens).",
+    ],
+  },
+  {
     version: "1.5.1",
     date: "2026-12-06",
     title: "Obsługa Microdata (schema.org/Recipe) i utwardzenie limitu wejścia AI",

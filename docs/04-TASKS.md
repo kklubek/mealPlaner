@@ -222,3 +222,12 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Aktualizacja endpointu (`src/app/api/ai/dishes/import-url/route.ts`):** Użycie `structuredRecipe` i `serializeAiInputPayload(source, 16_000)`.
 - [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/`):** Podbicie wersji do `1.5.1`, aktualizacja architektury, bezpieczeństwa (`LLM01`/`LLM10`) i kontekstu (ADR-016).
 - [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint`, `npm run build` oraz test na żywo dla linku `kwestiasmaku.com` przechodzą bez błędów.
+
+---
+
+## Usprawnienia po v1: Naprawa limitu długości odpowiedzi AI dla planów 7-dniowych
+
+- [x] **Budżet tokenów i testy (`src/lib/ai/meal-plan-diversity.ts`, `src/lib/ai/meal-plan-diversity.test.ts`):** Funkcja `computeMealPlanOutputBudget` (`8000–16000` w 1. próbie, tryb `COMPACT` dla większych planów, `retryMaxOutputTokens` do `32000`) wraz z testami jednostkowymi.
+- [x] **Adaptacyjna zwięzłość i automatyczne ponowienie (`src/lib/ai/meal-plan-runner.ts`):** `buildSystemInstructions("DETAILED" | "COMPACT" | "ULTRA_COMPACT")`, pomocnik `requestWeeklyPlanResponse` z fallbackiem `400`, automatyczny retry przy `max_output_tokens` z obsługą `reasoning_tokens` (`reasoning.effort = "low"`) oraz wydłużenie `STALE_MEAL_PLAN_JOB_MS` do 4 min.
+- [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/`):** Podbicie wersji do `1.5.2` oraz aktualizacja architektury, kontekstu i checklisty zadań.
+- [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.

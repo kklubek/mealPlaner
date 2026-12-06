@@ -63,6 +63,13 @@ export interface MixingGuidance {
   maxFromDbUniqueDishes: number;
 }
 
+export interface MealPlanOutputBudget {
+  estimatedUniqueNewDishes: number;
+  initialMaxOutputTokens: number;
+  retryMaxOutputTokens: number;
+  useCompactInstructions: boolean;
+}
+
 export const SLOT_COMPATIBLE_CATEGORIES: Record<MealSlot, readonly DishCategory[]> = {
   BREAKFAST: ["BREAKFAST"],
   SOUP: ["SOUP"],
@@ -315,6 +322,58 @@ export function computeMixingGuidance(args: {
     recommendedDbPercent,
     recommendedAiNewPercent: 100 - recommendedDbPercent,
     maxFromDbUniqueDishes: achievableDbCount,
+  };
+}
+
+/**
+ * Computes output token budget and conciseness mode for weekly meal plan generation.
+ */
+export function computeMealPlanOutputBudget(args: {
+  source: "DB_ONLY" | "MIXED" | "AI_ONLY";
+  daysCount: number;
+  slotsCount: number;
+  mixingGuidance: Pick<
+    MixingGuidance,
+    "estimatedUniqueMealsNeeded" | "maxFromDbUniqueDishes"
+  >;
+}): MealPlanOutputBudget {
+  const totalSlots = Math.max(1, args.daysCount * args.slotsCount);
+  const estimatedUniqueNewDishes =
+    args.source === "DB_ONLY"
+      ? 0
+      : args.source === "AI_ONLY"
+        ? Math.max(1, args.mixingGuidance.estimatedUniqueMealsNeeded)
+        : Math.max(
+            1,
+            args.mixingGuidance.estimatedUniqueMealsNeeded -
+              args.mixingGuidance.maxFromDbUniqueDishes,
+          );
+
+  const useCompactInstructions =
+    args.source !== "DB_ONLY" &&
+    (estimatedUniqueNewDishes >= 7 || totalSlots >= 14);
+
+  const initialMaxOutputTokens =
+    args.source === "DB_ONLY"
+      ? Math.min(16000, Math.max(8000, totalSlots * 350))
+      : Math.min(
+          16000,
+          Math.max(12000, estimatedUniqueNewDishes * 950 + totalSlots * 180 + 4000),
+        );
+
+  const retryMaxOutputTokens =
+    args.source === "DB_ONLY"
+      ? 16000
+      : Math.min(
+          32000,
+          Math.max(24000, estimatedUniqueNewDishes * 1200 + totalSlots * 250 + 6000),
+        );
+
+  return {
+    estimatedUniqueNewDishes,
+    initialMaxOutputTokens,
+    retryMaxOutputTokens,
+    useCompactInstructions,
   };
 }
 

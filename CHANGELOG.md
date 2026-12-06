@@ -2,6 +2,11 @@
 
 Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
 
+## [1.5.2] - 2026-12-06
+
+### Poprawki
+- **Naprawa błędu przekroczenia długości w Auto-Planerze AI na 7 dni:** Wyeliminowano zbyt niski limit `max_output_tokens` (`4000` dla `DB_ONLY`, `9800` dla 7 dni × 2 sloty w `MIXED`/`AI_ONLY`) dzięki funkcji `computeMealPlanOutputBudget` (`8000–16000` w 1. próbie), adaptacyjnemu trybowi zwięzłych opisów w `newDishes` dla większych planów oraz automatycznemu ponowieniu w trybie `ULTRA_COMPACT` (z wyższym limitem do `32000` i `reasoning: { effort: "low" }`, gdy model zużywa `reasoning_tokens`).
+
 ## [1.5.1] - 2026-12-06
 
 ### Ulepszenia
