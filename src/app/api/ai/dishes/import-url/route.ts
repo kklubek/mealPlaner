@@ -7,7 +7,10 @@ import {
   aiDishImportOutputSchema,
   dishImportUrlRequestSchema,
 } from "@/lib/ai/schemas";
-import { extractRecipeSourceFromHtml } from "@/lib/recipe-parser";
+import {
+  extractRecipeSourceFromHtml,
+  serializeAiInputPayload,
+} from "@/lib/recipe-parser";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 import { SafeFetchError, safeFetchPublicWebPage } from "@/lib/safe-fetch";
 import { apiError, isSafeHttpUrl } from "@/lib/security";
@@ -16,7 +19,7 @@ export const runtime = "nodejs";
 
 const SYSTEM_INSTRUCTIONS = [
   "Jesteś polskim asystentem kulinarnym importującym przepisy z internetu do domowej książki kucharskiej.",
-  "Twoim zadaniem jest wyłącznie wierne wyekstrahowanie i ustrukturyzowanie przepisu na podstawie danych strony przekazanych w polu input (JSON-LD schema.org/Recipe oraz/lub oczyszczony tekst strony).",
+  "Twoim zadaniem jest wyłącznie wierne wyekstrahowanie i ustrukturyzowanie przepisu na podstawie danych strony przekazanych w polu input (schema.org/Recipe w formacie JSON-LD lub Microdata oraz/lub oczyszczony tekst strony).",
   "Jeśli przepis na stronie jest w języku obcym, przetłumacz nazwę potrawy, składniki, opis przygotowania i tagi na naturalny język polski.",
   "Dopasuj kategorię potrawy (category) do jednej z wartości enum ze schematu JSON: BREAKFAST, SOUP, MAIN_COURSE, ONE_POT, DINNER, SNACK_DESSERT.",
   "Przelicz lub dopasuj każdy składnik do ustrukturyzowanej postaci: nazwa po polsku, dodatnia ilość liczbowa (amount > 0; dla zapisów typu 'szczypta' użyj np. 0.5 i LYZECZKA lub 1 i G), dozwolona jednostka (G, KG, ML, L, SZT, LYZKA, LYZECZKA, SZKLANKA, OPAKOWANIE) oraz odpowiedni dział sklepowy (shoppingCategory).",
@@ -75,26 +78,23 @@ export async function POST(request: Request): Promise<NextResponse> {
     const fetched = await safeFetchPublicWebPage(parsedRequest.data.url);
     const source = extractRecipeSourceFromHtml(fetched.html, fetched.finalUrl);
 
-    if (!source.jsonLd && source.fallbackText.length < 80) {
+    const hasStructuredContent = Boolean(
+      source.structuredRecipe &&
+        (source.structuredRecipe.recipeIngredient.length > 0 ||
+          source.structuredRecipe.recipeInstructions.length > 0),
+    );
+
+    if (!hasStructuredContent && source.fallbackText.length < 80) {
       return apiError(
         "Na podanej stronie nie znaleziono treści przepisu (strona może wymagać JavaScript lub być zablokowana).",
         422,
       );
     }
 
-    const aiInputPayload = {
-      sourceUrl: source.sourceUrl,
-      extractionMode: source.extractionMode,
-      pageTitle: source.pageTitle,
-      pageDescription: source.pageDescription,
-      jsonLd: source.jsonLd,
-      ...(source.fallbackText ? { pageText: source.fallbackText } : {}),
-    };
-
     const response = await client.responses.create({
       model,
       instructions: SYSTEM_INSTRUCTIONS,
-      input: JSON.stringify(aiInputPayload),
+      input: serializeAiInputPayload(source, 16_000),
       text: {
         format: zodTextFormat(aiDishImportOutputSchema, "dish_url_import"),
       },
@@ -134,7 +134,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const fallbackName =
-      source.jsonLd?.name?.trim() ||
+      source.structuredRecipe?.name?.trim() ||
       source.pageTitle?.trim() ||
       "Zaimportowana potrawa";
     const candidateName = raw.name.trim() || fallbackName;

@@ -213,3 +213,12 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Integracja w formularzu potrawy (`src/components/dishes/types.ts`, `src/components/dishes/dish-form-client.tsx`):** Przycisk „Pobierz przepis z linku” przy polu `sourceUrl`, bezpośrednie wypełnienie pól formularza (nazwa, kategoria, porcje, czas, tagi, składniki, przepis) oraz okno potwierdzenia przed nadpisaniem istniejących danych.
 - [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/`, `README.md`):** Podbicie wersji do `1.5.0`, aktualizacja PRD, architektury, bezpieczeństwa (A10 SSRF), kontekstu (ADR-016) i README.
 - [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.
+
+---
+
+## Usprawnienia po v1: Obsługa Microdata (`schema.org/Recipe`) i limit wejścia AI (`LLM10`)
+
+- [x] **Parser Microdata i limity `LLM10` (`src/lib/recipe-parser.ts`, `src/lib/recipe-parser.test.ts`):** Ekstrakcja `itemtype="...schema.org/Recipe"` / `itemprop` z izolacją kontenera przepisu od menu i komentarzy, limity długości pól strukturalnych, `serializeAiInputPayload(..., 16_000)` oraz testy jednostkowe.
+- [x] **Aktualizacja endpointu (`src/app/api/ai/dishes/import-url/route.ts`):** Użycie `structuredRecipe` i `serializeAiInputPayload(source, 16_000)`.
+- [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/`):** Podbicie wersji do `1.5.1`, aktualizacja architektury, bezpieczeństwa (`LLM01`/`LLM10`) i kontekstu (ADR-016).
+- [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint`, `npm run build` oraz test na żywo dla linku `kwestiasmaku.com` przechodzą bez błędów.

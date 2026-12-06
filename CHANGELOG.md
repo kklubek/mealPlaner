@@ -2,6 +2,12 @@
 
 Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
 
+## [1.5.1] - 2026-12-06
+
+### Ulepszenia
+- **Obsługa Microdata (`schema.org/Recipe`) w imporcie z linku:** Ekstraktor [src/lib/recipe-parser.ts](src/lib/recipe-parser.ts) obsługuje teraz również znaczniki Microdata (`itemtype="...schema.org/Recipe"` / `itemprop`), izolując wyłącznie kontener przepisu od menu nawigacji oraz komentarzy użytkowników (m.in. na portalach takich jak Kwestia Smaku), co redukuje zużycie tokenów i ogranicza powierzchnię *Indirect Prompt Injection* (`LLM01`).
+- **Twardy limit rozmiaru danych wejściowych AI (`LLM10`):** Wprowadzono limity długości pól strukturalnych (`structuredRecipe`) oraz funkcję `serializeAiInputPayload(..., 16_000)` gwarantującą nieprzekroczenie `16 000` znaków w `input` przekazywanym do OpenAI Responses API.
+
 ## [1.5.0] - 2026-12-06
 
 ### Nowości

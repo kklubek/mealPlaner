@@ -14,6 +14,17 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: "1.5.1",
+    date: "2026-12-06",
+    title: "Obsługa Microdata (schema.org/Recipe) i utwardzenie limitu wejścia AI",
+    summary:
+      "Importer przepisów z linku obsługuje teraz również format Microdata, wycinając menu i komentarze spoza karty przepisu oraz pilnując twardego limitu rozmiaru wejścia AI.",
+    improved: [
+      "Obsługa znaczników Microdata (itemtype/itemprop schema.org/Recipe) w parserze przepisów z izolacją kontenera przepisu od menu i komentarzy użytkowników.",
+      "Twarde limity długości pól strukturalnych oraz łącznego ładunku JSON (16 000 znaków) przekazywanego do OpenAI Responses API (ochrona przed LLM10 i redukcja Indirect Prompt Injection).",
+    ],
+  },
+  {
     version: "1.5.0",
     date: "2026-12-06",
     title: "Automatyczny import przepisu ze strony internetowej (URL)",

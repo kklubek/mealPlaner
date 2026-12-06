@@ -114,7 +114,7 @@ Główne wektory ryzyka:
   - stosuje **DNS pinning** (`autoSelectFamily: false` + własny `lookup` w `node:http`/`node:https`) eliminujący ataki TOCTOU / DNS rebinding,
   - ręcznie obsługuje przekierowania (maks. 5 skoków) z pełną ponowną walidacją każdego docelowego URL i IP,
   - ogranicza odpowiedź do `text/html`, `application/xhtml+xml` lub `text/plain`, wymusza timeout `12 s` oraz limit `2 MB` zarówno na surowym strumieniu sieciowym, jak i po dekompresji (`gzip`/`deflate`/`br`),
-  - jest chroniony limitami AI (`AI_BURST` i `AI_HOURLY` per `familyId`), a pobrana treść trafia do OpenAI Responses API wyłącznie w polu `input` z jawną izolacją przed *Prompt Injection*.
+  - jest chroniony limitami AI (`AI_BURST` i `AI_HOURLY` per `familyId`), a pobrana treść jest przycinana i ograniczana (limity pól `structuredRecipe` + twardy limit `16 000` znaków z `serializeAiInputPayload()` w ramach ochrony **LLM10** oraz izolacja kontenera Microdata `schema.org/Recipe` od komentarzy użytkowników ograniczająca **LLM01 Indirect Prompt Injection**), trafiając do OpenAI Responses API wyłącznie w polu `input`.
 - Poza powyższym modułem jedynym hostem zewnętrznym odpytywanym przez backend jest oficjalne API OpenAI poprzez SDK `openai`.
 
 ---
