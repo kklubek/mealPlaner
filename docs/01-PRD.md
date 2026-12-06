@@ -63,6 +63,7 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
 - **US-B1:** Jako członek Rodziny chcę dodawać, edytować, przeglądać i usuwać potrawy wraz ze składnikami i przepisem, aby budować wspólną książkę kucharską.
 - **US-B2:** Jako członek Rodziny chcę wyszukiwać potrawy po nazwie oraz filtrować po kategorii i tagach, aby szybko znaleźć odpowiedni posiłek.
 - **US-B3:** Jako członek Rodziny chcę kliknąć „Uzupełnij składniki i przepis” na nowej lub niepełnej potrawie, aby AI zaproponowało strukturę składników i opis przygotowania do akceptacji przed zapisem.
+- **US-B4:** Jako członek Rodziny chcę wkleić link do przepisu w internecie i kliknąć „Pobierz przepis z linku”, aby aplikacja automatycznie odczytała nazwę, kategorię, porcje, czas, składniki, tagi oraz instrukcję i wypełniła nimi formularz potrawy przed zapisem.
 
 #### Szczegółowe wymagania
 1. **Pola potrawy (`Dish`):**
@@ -88,6 +89,10 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
    - Dostępne zarówno podczas tworzenia nowej potrawy (gdy wpisano co najmniej nazwę i kategorię), jak i na ekranie edycji/szczegółów potrawy bez składników lub bez przepisu.
    - Wykorzystuje wybrany model Rodziny (`Family.aiModel` / `OPENAI_DEFAULT_MODEL`) i Responses API z wymuszonym schematem `zod` (Structured Output).
    - Wynik otwiera się w oknie podglądu (Modal/Drawer) – użytkownik może przejrzeć i zmodyfikować wygenerowane składniki, czas, porcje oraz treść przepisu przed kliknięciem **„Zastosuj do potrawy”** / **„Zapisz”**.
+4. **Import przepisu z linku URL („Pobierz przepis z linku”):**
+   - Przy polu `sourceUrl` w formularzu dodawania i edycji potrawy dostępny jest przycisk **„Pobierz przepis z linku”**.
+   - Po kliknięciu backend (`POST /api/ai/dishes/import-url`) w sposób zabezpieczony przed SSRF pobiera wskazaną stronę publiczną, wyodrębnia dane `schema.org/Recipe` (JSON-LD) lub oczyszczoną treść HTML i strukturyzuje je po polsku za pomocą OpenAI Responses API na modelu Rodziny.
+   - Pobranymi danymi (`name`, `category`, `defaultServings`, `prepTimeMinutes`, `sourceUrl`, `tags`, `ingredients`, `instructions`) bezpośrednio wypełniane są pola formularza; jeśli formularz zawiera już wpisane dane, aplikacja najpierw prosi użytkownika o potwierdzenie nadpisania. Użytkownik zachowuje pełną kontrolę nad edycją pól przed zapisem potrawy.
 
 ---
 
@@ -229,7 +234,7 @@ Aplikacja używa wspólnego layoutu z adaptacyjną nawigacją po zalogowaniu i d
    - Modal dodawania/podmiany posiłku (wybór z bazy z wyszukiwarką) oraz okno konfiguratora + Draftu Auto-Planera AI.
 4. **`/dishes` i `/dishes/[id]` (Baza Potraw):**
    - Lista kart/wierszy z paskiem wyszukiwania, filtrem kategorii i tagów, przyciskiem „+ Nowa potrawa”.
-   - Formularz tworzenia/edycji potrawy z dynamiczną listą składników, sekcją tagów, przyciskiem „Uzupełnij składniki i przepis przez AI” oraz oknem podglądu propozycji AI.
+   - Formularz tworzenia/edycji potrawy z polem linku i przyciskiem **„Pobierz przepis z linku”** (automatyczne wypełnienie pól ze strony), dynamiczną listą składników, sekcją tagów, przyciskiem „Uzupełnij składniki i przepis przez AI” oraz oknem podglądu propozycji AI.
 5. **`/ideas` (Generator Pomysłów AI):**
    - Przełącznik trybu („Mam składniki / ochotę” vs „Zaproponuj coś, co mi posmakuje”), panel filtrów (w tym poziom skomplikowania, czas, sposób przyrządzania, typ potrawy, opcja „Bazuj na moich smakach” oraz przełącznik Web Search) + lista 5 kart propozycji (z uzasadnieniem dopasowania, linkami hybrydowymi, przyciskami „Zapisz do bazy” / „Dodaj do kalendarza”) oraz przycisk **„Wyszukaj inne”**.
 6. **`/shopping` i `/shopping/[id]` (Inteligentna Lista Zakupów):**

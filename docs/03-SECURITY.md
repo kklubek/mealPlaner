@@ -106,8 +106,16 @@ Główne wektory ryzyka:
   - Loguje zdarzenia bezpieczeństwa po stronie serwera (nieudane logowania, przekroczenia rate-limitów, błędy walidacji sesji, rotacje kodu zaproszenia).
 
 ### A10:2021 – Server-Side Request Forgery (SSRF)
-- Aplikacja **nie pobiera** po stronie backendu żadnych adresów URL podanych przez użytkownika (np. `Dish.sourceUrl` jest wyłącznie zapisywane jako link tekstowy po walidacji protokołu i nigdy nie jest wywoływane przez `fetch()` z serwera).
-- Jedynym hostem zewnętrznym odpytywanym przez backend jest oficjalne API OpenAI poprzez SDK `openai`.
+- Co do zasady aplikacja nie pobiera dowolnych adresów URL podanych przez użytkownika (np. podczas zapisu `Dish.sourceUrl` w `/api/dishes` link jest wyłącznie walidowany pod kątem protokołu i nigdy nie jest wywoływany przez `fetch()`).
+- **Wyjątek kontrolowany (`POST /api/ai/dishes/import-url`):** wyłącznym miejscem pobierającym zewnętrzny link na żądanie zalogowanego użytkownika jest dedykowany moduł `src/lib/safe-fetch.ts` (`safeFetchPublicWebPage`), który egzekwuje wielowarstwową ochronę przed SSRF:
+  - dopuszcza wyłącznie protokoły `http:` i `https:`, bez danych logowania w URL i wyłącznie na portach `80` / `443`,
+  - blokuje `localhost` oraz domeny wewnętrzne (`.localhost`, `.local`, `.internal`, `.lan`, `.home`, `.arpa`),
+  - sprawdza każdy rekord zwrócony przez `dns.lookup(..., { all: true })` i blokuje (fail-closed) wszystkie adresy prywatne, loopback, link-local (`169.254.0.0/16`, `fe80::/10`), CGNAT (`100.64.0.0/10`), ULA (`fc00::/7`), multicast, zarezerwowane oraz IPv4-mapped/IPv4-compatible IPv6 i zone ID,
+  - stosuje **DNS pinning** (`autoSelectFamily: false` + własny `lookup` w `node:http`/`node:https`) eliminujący ataki TOCTOU / DNS rebinding,
+  - ręcznie obsługuje przekierowania (maks. 5 skoków) z pełną ponowną walidacją każdego docelowego URL i IP,
+  - ogranicza odpowiedź do `text/html`, `application/xhtml+xml` lub `text/plain`, wymusza timeout `12 s` oraz limit `2 MB` zarówno na surowym strumieniu sieciowym, jak i po dekompresji (`gzip`/`deflate`/`br`),
+  - jest chroniony limitami AI (`AI_BURST` i `AI_HOURLY` per `familyId`), a pobrana treść trafia do OpenAI Responses API wyłącznie w polu `input` z jawną izolacją przed *Prompt Injection*.
+- Poza powyższym modułem jedynym hostem zewnętrznym odpytywanym przez backend jest oficjalne API OpenAI poprzez SDK `openai`.
 
 ---
 
@@ -122,7 +130,7 @@ Główne wektory ryzyka:
 - [x] Jeśli ustawiono `REGISTRATION_ACCESS_CODE`, weryfikacja używa `crypto.timingSafeEqual`, a rejestracja bez ważnego `accessCode` lub `inviteCode` jest blokowana.
 - [x] Wszystkie dane wejściowe są walidowane przez `zod` z limitami długości.
 - [x] Brak użycia `dangerouslySetInnerHTML`, `$queryRawUnsafe`, `$executeRawUnsafe`.
-- [x] Wszystkie URL-e zewnętrzne (w tym z `web_search`) przechodzą walidację `http://`/`https://` i mają `rel="noopener noreferrer"`.
+- [x] Wszystkie URL-e zewnętrzne (w tym z `web_search`) przechodzą walidację `http://`/`https://` i mają `rel="noopener noreferrer"`, a import przepisu z linku w `POST /api/ai/dishes/import-url` wykorzystuje wyłącznie `safeFetchPublicWebPage()` z blokadą sieci prywatnych/LAN, DNS pinningiem, re-walidacją przekierowań oraz limitami czasu i rozmiaru.
 - [x] Nagłówki bezpieczeństwa HTTP (`CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, brak `X-Powered-By`) są obecne w odpowiedziach serwera.
 - [x] W logach oraz odpowiedziach HTTP nie ma sekretów, haseł, klucza OpenAI ani stack trace'ów SQL.
 - [x] `Dockerfile` uruchamia aplikację jako użytkownik non-root (`nextjs`), a `docker-compose.yml` nie wystawia portu `5432` bazy `db` na hosta.

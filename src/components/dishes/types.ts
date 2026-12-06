@@ -33,3 +33,14 @@ export interface DishEnrichSuggestionDto {
   tags: string[];
   ingredients: IngredientDto[];
 }
+
+export interface DishUrlImportResultDto {
+  name: string;
+  category: DishCategory;
+  defaultServings: number;
+  prepTimeMinutes: number | null;
+  instructions: string;
+  sourceUrl: string;
+  tags: string[];
+  ingredients: IngredientDto[];
+}

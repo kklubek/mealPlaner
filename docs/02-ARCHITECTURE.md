@@ -78,7 +78,9 @@ mealPlaner/
 │   │       ├── ai/
 │   │       │   ├── models/route.ts    # GET pobranie i filtrowanie modeli OpenAI
 │   │       │   ├── test/route.ts      # POST test połączenia z wybranym modelem
-│   │       │   ├── dishes/enrich/route.ts
+│   │       │   ├── dishes/
+│   │       │   │   ├── enrich/route.ts
+│   │       │   │   └── import-url/route.ts # POST bezpieczny import przepisu z linku URL
 │   │       │   ├── ideas/
 │   │       │   │   ├── route.ts       # GET aktywne zadanie, POST zlecenie pomysłów w tle (202)
 │   │       │   │   └── [jobId]/route.ts # GET status zadania i wygenerowane pomysły AI
@@ -116,6 +118,10 @@ mealPlaner/
 │       ├── auth.ts                    # Haszowanie bcryptjs, JWT jose, requireSession/requireFamilySession
 │       ├── session-token.ts           # Edge-safe podpisywanie i weryfikacja JWT (jose/jwt/*)
 │       ├── rate-limit.ts              # In-memory sliding window rate-limiter + ekstrakcja IP za Cloudflare
+│       ├── recipe-parser.ts           # Ekstraktor schema.org/Recipe (JSON-LD) + oczyszczanie HTML
+│       ├── recipe-parser.test.ts      # Testy jednostkowe parsera przepisów (node --test)
+│       ├── safe-fetch.ts              # Kontrolowany fetcher HTTP/HTTPS z ochroną SSRF i DNS pinning
+│       ├── safe-fetch.test.ts         # Testy jednostkowe walidacji URL i blokad IP/SSRF (node --test)
 │       ├── security.ts                # Walidacja URL (http/https), sanityzacja błędów, sprawdzenie Origin
 │       ├── url.ts                     # Czysty helper isSafeHttpUrl(url) dla serwera i klienta
 │       ├── ai/
@@ -392,6 +398,7 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 | `/api/dishes` | `GET`, `POST` | Sesja + Rodzina | Standardowy | Lista potraw (szukanie, kategoria, tagi) oraz tworzenie potrawy ze składnikami |
 | `/api/dishes/[id]` | `GET`, `PATCH`, `DELETE` | Sesja + Rodzina | Standardowy | Szczegóły, edycja i usuwanie potrawy (zawsze z `where: { id, familyId }`) |
 | `/api/ai/dishes/enrich` | `POST` | Sesja + Rodzina | Tak (Family) | Uzupełnienie składników i przepisu dla potrawy przez Responses API |
+| `/api/ai/dishes/import-url` | `POST` | Sesja + Rodzina | Tak (Family) | Kontrolowane pobranie strony przepisu (SSRF-safe), ekstrakcja JSON-LD/HTML i strukturyzacja przez Responses API |
 | `/api/ai/ideas` | `GET`, `POST` | Sesja + Rodzina | Tak (Family) | `GET`: sprawdzenie aktywnego zadania w tle; `POST`: zlecenie 5 pomysłów AI w tle (`202 Accepted` + `jobId`, `409` przy aktywnym zadaniu) |
 | `/api/ai/ideas/[jobId]` | `GET` | Sesja + Rodzina | Brak (polling) | Pobranie statusu zadania (`PENDING` / `COMPLETED` / `FAILED`) i wygenerowanych pomysłów z `Cache-Control: no-store` |
 | `/api/meal-plans` | `GET`, `POST` | Sesja + Rodzina | Standardowy | Pobranie kalendarza z zakresu dat; dodanie wpisu posiłku |
@@ -449,6 +456,12 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 - `POST /api/ai/meal-plan/swap-slot` umożliwia wygenerowanie pojedynczej alternatywy AI dla wybranego slotu w Drafcie (`aiSwapSlotOutputSchema`) z uwzględnieniem reszty Draftu (`otherDraftDishes`), `recentMeals`, `excludeTitles` i ścisłą walidacją przynależności `dishId` do `session.familyId`.
 - Klient (`AutoPlannerDialog`) zapisuje `jobId` w `sessionStorage`, odpytuje `GET /api/ai/meal-plan/[jobId]` (`Cache-Control: no-store`) co 2,5 s oraz natychmiast po zdarzeniach `visibilitychange`, `focus` i `online`, udostępnia akcje **„Wylosuj inny wariant”** oraz **„Inna propozycja AI”** (z kaskadową aktualizacją dnia 2 dla dań 2-dniowych), co zapewnia pełną odporność na wygaszenie ekranu iOS i limit 100 s Cloudflare.
 - Gdy w oknie Draftu użytkownik włączy opcjonalny przełącznik `expandNewDishInstructions`, `POST /api/meal-plans/commit-draft` (przed uruchomieniem transakcji Prisma i po sprawdzeniu limitów `AI_BURST` / `AI_HOURLY`) równolegle wywołuje `expandUniqueDishInstructions()` z `src/lib/ai/recipe-instructions.ts` (pula max 4 współbieżnych zapytań, budżet czasu 75 s, limit 25 potraw) wyłącznie na bazie istniejących składników każdej nowej potrawy (bez modyfikacji składników, porcji czy czasu), z bezpiecznym fallbackiem do podstawowego opisu z Draftu w razie błędu lub przekroczenia budżetu.
+
+### Import przepisu z adresu URL (`POST /api/ai/dishes/import-url`)
+- Po weryfikacji sesji rodzinnej, rate-limitu (`AI_BURST` + `AI_HOURLY`), walidacji URL przez `dishImportUrlRequestSchema` oraz rozwiązaniu modelu Rodziny (`resolveAiModel`), backend uruchamia 3-etapowy potok:
+  1. `safeFetchPublicWebPage()` w `src/lib/safe-fetch.ts` waliduje protokół (`http:`/`https:`), blokuje dane logowania w URL, niestandardowe porty (inne niż 80/443), lokalne domeny oraz wszystkie zakresy prywatne/zarezerwowane IPv4/IPv6 (w tym IPv4-mapped IPv6), wykonuje `dns.lookup(..., { all: true })` z weryfikacją każdego rekordu, stosuje **DNS pinning** w `http.request`/`https.request` (`autoSelectFamily: false`), ręcznie weryfikuje każde przekierowanie (maks. 5) i egzekwuje timeout `12 s` oraz limit `2 MB` zarówno przed, jak i po dekompresji (`gzip`/`deflate`/`br`).
+  2. `extractRecipeSourceFromHtml()` w `src/lib/recipe-parser.ts` wyodrębnia dane `schema.org/Recipe` z bloków `application/ld+json` (łącznie z `@graph`, `HowToStep`, `HowToSection` i dekodowaniem encji HTML), a przy ich braku lub niekompletności przygotowuje oczyszczony tekst strony bez skryptów, stylów, nawigacji i stopek.
+  3. `openai.responses.create` ze schematem `aiDishImportOutputSchema` (`zodTextFormat`) wiernie przekłada i strukturyzuje przepis na język polski (lub sygnalizuje `isRecipeFound: false`, gdy strona nie zawiera przepisu), po czym backend normalizuje pola i zwraca gotowy obiekt `dish` do bezpośredniego wypełnienia formularza `DishFormClient`.
 
 ---
 

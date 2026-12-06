@@ -2,6 +2,12 @@
 
 Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
 
+## [1.5.0] - 2026-12-06
+
+### Nowości
+- **Automatyczny import przepisu z linku URL w Bazie Potraw:** W formularzu dodawania i edycji potrawy dodano przycisk **„Pobierz przepis z linku”** (`POST /api/ai/dishes/import-url`), który bezpiecznie pobiera publiczną stronę przepisu, odczytuje dane strukturalne `schema.org/Recipe` (JSON-LD) lub oczyszczoną treść HTML, tłumaczy oraz strukturyzuje składniki i kroki przez OpenAI Responses API i bezpośrednio wypełnia pola formularza (z potwierdzeniem przed nadpisaniem istniejących danych).
+- **Wielowarstwowa ochrona SSRF dla pobierania przepisów (`src/lib/safe-fetch.ts`):** Walidacja protokołów (`http:`/`https:`), blokada adresów prywatnych/LAN/loopback/CGNAT/link-local/ULA oraz domen lokalnych, DNS pinning przeciwko DNS rebinding, ponowna weryfikacja każdego przekierowania (maks. 5), ograniczenie portów (80/443), limit czasu (12 s) i rozmiaru (2 MB na strumieniu wejściowym i zdekompresowanym).
+
 ## [1.4.1] - 2026-12-06
 
 ### Ulepszenia

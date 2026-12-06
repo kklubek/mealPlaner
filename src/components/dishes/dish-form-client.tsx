@@ -7,7 +7,7 @@ import type {
   IngredientUnit,
   ShoppingCategory,
 } from "@prisma/client";
-import { Plus, Sparkles, Trash2, X } from "lucide-react";
+import { Download, Loader2, Plus, Sparkles, Trash2, X } from "lucide-react";
 import {
   DISH_CATEGORY_LABELS,
   INGREDIENT_UNIT_LABELS,
@@ -28,10 +28,12 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Dialog } from "@/components/ui/dialog";
 import { DishEnrichDialog } from "@/components/dishes/dish-enrich-dialog";
 import type {
   DishDto,
   DishEnrichSuggestionDto,
+  DishUrlImportResultDto,
   IngredientDto,
 } from "@/components/dishes/types";
 
@@ -101,7 +103,13 @@ export function DishFormClient({
   );
 
   const [error, setError] = React.useState<string | null>(null);
+  const [importSuccessMessage, setImportSuccessMessage] = React.useState<string | null>(
+    null,
+  );
   const [isSaving, setIsSaving] = React.useState(false);
+
+  const [isImportingUrl, setIsImportingUrl] = React.useState(false);
+  const [importConfirmOpen, setImportConfirmOpen] = React.useState(false);
 
   const [isEnriching, setIsEnriching] = React.useState(false);
   const [enrichDialogOpen, setEnrichDialogOpen] = React.useState(false);
@@ -140,6 +148,92 @@ export function DishFormClient({
 
   function removeIngredientRow(key: string) {
     setIngredients((prev) => prev.filter((row) => row.key !== key));
+  }
+
+  async function runImportFromUrl(targetUrl: string) {
+    setImportConfirmOpen(false);
+    setError(null);
+    setImportSuccessMessage(null);
+    setIsImportingUrl(true);
+
+    try {
+      const response = await fetch("/api/ai/dishes/import-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: targetUrl }),
+      });
+
+      const rawText = await response.text();
+      let data: {
+        dish?: DishUrlImportResultDto;
+        model?: string;
+        error?: string;
+      } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText) as {
+            dish?: DishUrlImportResultDto;
+            model?: string;
+            error?: string;
+          };
+        } catch {
+          data = {};
+        }
+      }
+
+      if (!response.ok || !data.dish) {
+        setError(data.error ?? "Nie udało się pobrać przepisu z podanego linku.");
+        return;
+      }
+
+      setName(data.dish.name);
+      setCategory(data.dish.category);
+      setDefaultServings(String(data.dish.defaultServings));
+      setPrepTimeMinutes(
+        data.dish.prepTimeMinutes ? String(data.dish.prepTimeMinutes) : "",
+      );
+      setSourceUrl(data.dish.sourceUrl);
+      setInstructions(data.dish.instructions);
+      setTags(data.dish.tags);
+      setIngredients(data.dish.ingredients.map(toRowState));
+      setImportSuccessMessage(
+        `Pobrano przepis ze strony i wypełniono formularz (${data.dish.ingredients.length} składników). Sprawdź pola przed zapisaniem.`,
+      );
+    } catch {
+      setError("Błąd połączenia z serwerem podczas pobierania przepisu z linku.");
+    } finally {
+      setIsImportingUrl(false);
+    }
+  }
+
+  function handleImportUrlClick() {
+    setError(null);
+    setImportSuccessMessage(null);
+
+    const trimmedUrl = sourceUrl.trim();
+    if (!trimmedUrl) {
+      setError("Wklej najpierw link do strony z przepisem.");
+      return;
+    }
+    if (!isSafeHttpUrl(trimmedUrl)) {
+      setError("Link zewnętrzny musi zaczynać się od http:// lub https://.");
+      return;
+    }
+
+    const hasExistingFormData = Boolean(
+      name.trim() ||
+        instructions.trim() ||
+        prepTimeMinutes.trim() ||
+        tags.length > 0 ||
+        ingredients.some((row) => row.name.trim()),
+    );
+
+    if (hasExistingFormData) {
+      setImportConfirmOpen(true);
+      return;
+    }
+
+    void runImportFromUrl(trimmedUrl);
   }
 
   async function handleAiEnrich() {
@@ -303,6 +397,12 @@ export function DishFormClient({
           </Alert>
         ) : null}
 
+        {importSuccessMessage ? (
+          <Alert variant="success">
+            <AlertDescription>{importSuccessMessage}</AlertDescription>
+          </Alert>
+        ) : null}
+
         <Card>
           <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -310,14 +410,14 @@ export function DishFormClient({
                 {mode === "create" ? "Nowa potrawa" : `Edycja: ${initialDish?.name ?? ""}`}
               </CardTitle>
               <CardDescription>
-                Podaj podstawowe dane, a jeśli nie masz czasu na ręczne wpisywanie — użyj
-                asystenta AI.
+                Wklej link do przepisu, aby automatycznie wypełnić pola, podaj dane ręcznie lub
+                użyj asystenta AI.
               </CardDescription>
             </div>
             <Button
               type="button"
               variant="ai"
-              disabled={isEnriching || name.trim().length < 2}
+              disabled={isEnriching || isImportingUrl || name.trim().length < 2}
               onClick={handleAiEnrich}
             >
               <Sparkles className="h-4 w-4" aria-hidden="true" />
@@ -326,6 +426,38 @@ export function DishFormClient({
           </CardHeader>
 
           <CardContent className="space-y-5">
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--secondary)]/30 p-3.5 space-y-1.5">
+              <Label htmlFor="dish-source-url">Link do źródła przepisu (opcjonalnie)</Label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  id="dish-source-url"
+                  type="url"
+                  value={sourceUrl}
+                  onChange={(event) => setSourceUrl(event.target.value)}
+                  placeholder="https://..."
+                  className="sm:flex-1"
+                />
+                <Button
+                  type="button"
+                  variant="ai"
+                  disabled={isImportingUrl || isEnriching || isSaving || !sourceUrl.trim()}
+                  onClick={handleImportUrlClick}
+                  className="shrink-0"
+                >
+                  {isImportingUrl ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  {isImportingUrl ? "Pobieranie przepisu..." : "Pobierz przepis z linku"}
+                </Button>
+              </div>
+              <p className="text-xs text-[var(--muted-foreground)]">
+                Wklej link do strony z przepisem i kliknij przycisk, aby automatycznie pobrać i
+                wypełnić pola formularza.
+              </p>
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="dish-name">Nazwa potrawy *</Label>
@@ -380,17 +512,6 @@ export function DishFormClient({
                     placeholder="Np. 35"
                   />
                 </div>
-              </div>
-
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="dish-source-url">Link do źródła przepisu (opcjonalnie)</Label>
-                <Input
-                  id="dish-source-url"
-                  type="url"
-                  value={sourceUrl}
-                  onChange={(event) => setSourceUrl(event.target.value)}
-                  placeholder="https://..."
-                />
               </div>
             </div>
 
@@ -587,6 +708,33 @@ export function DishFormClient({
         applyLabel="Zastosuj do formularza"
         onApply={applyEnrichSuggestion}
       />
+
+      <Dialog
+        open={importConfirmOpen}
+        onOpenChange={setImportConfirmOpen}
+        title="Nadpisać obecne pola formularza?"
+        description="Formularz zawiera już wpisane dane. Pobranie przepisu ze strony zastąpi nazwę, kategorię, porcje, czas, tagi, składniki oraz instrukcję przygotowania."
+      >
+        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isImportingUrl}
+            onClick={() => setImportConfirmOpen(false)}
+          >
+            Anuluj
+          </Button>
+          <Button
+            type="button"
+            variant="ai"
+            disabled={isImportingUrl}
+            onClick={() => void runImportFromUrl(sourceUrl.trim())}
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Pobierz i wypełnij
+          </Button>
+        </div>
+      </Dialog>
     </>
   );
 }

@@ -149,6 +149,38 @@ export const aiDishEnrichOutputSchema = z.object({
   ),
 });
 
+export const dishImportUrlRequestSchema = z.object({
+  url: z
+    .string({ required_error: "Podaj link do przepisu." })
+    .trim()
+    .min(1, "Podaj link do przepisu.")
+    .max(2048, "Link zewnętrzny jest zbyt długi.")
+    .refine(
+      (value) => isSafeHttpUrl(value),
+      "Link zewnętrzny musi zaczynać się od http:// lub https://.",
+    ),
+});
+
+// Strict schema for OpenAI Responses API Structured Outputs (all fields required)
+export const aiDishImportOutputSchema = z.object({
+  isRecipeFound: z.boolean(),
+  notFoundReason: z.string().nullable(),
+  name: z.string(),
+  category: dishCategorySchema,
+  defaultServings: z.number(),
+  prepTimeMinutes: z.number().nullable(),
+  instructions: z.string(),
+  tags: z.array(z.string()),
+  ingredients: z.array(
+    z.object({
+      name: z.string(),
+      amount: z.number(),
+      unit: ingredientUnitSchema,
+      shoppingCategory: shoppingCategorySchema,
+    }),
+  ),
+});
+
 export const mealSlotSchema = z.enum([
   "BREAKFAST",
   "SOUP",
@@ -571,6 +603,7 @@ export const shoppingListItemUpdateSchema = z
 
 export type DishPayloadInput = z.infer<typeof dishPayloadSchema>;
 export type DishEnrichOutput = z.infer<typeof aiDishEnrichOutputSchema>;
+export type AiDishImportOutput = z.infer<typeof aiDishImportOutputSchema>;
 export type AiRecipeInstructionsOutput = z.infer<
   typeof aiRecipeInstructionsOutputSchema
 >;

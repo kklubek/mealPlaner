@@ -14,6 +14,18 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: "1.5.0",
+    date: "2026-12-06",
+    title: "Automatyczny import przepisu ze strony internetowej (URL)",
+    summary:
+      "Formularz potrawy umożliwia pobranie przepisu bezpośrednio z podanego linku i automatyczne wypełnienie wszystkich pól.",
+    added: [
+      "Przycisk „Pobierz przepis z linku” w formularzu dodawania i edycji potrawy (POST /api/ai/dishes/import-url) z potwierdzeniem przed nadpisaniem istniejących danych.",
+      "Ekstraktor danych schema.org/Recipe (JSON-LD) z fallbackiem do oczyszczonej treści HTML oraz strukturyzacją (i ewentualnym tłumaczeniem) przez OpenAI Responses API.",
+      "Kontrolowany fetcher z ochroną SSRF (blokada adresów prywatnych/LAN i lokalnych domen, DNS pinning, walidacja przekierowań oraz limity czasu i rozmiaru).",
+    ],
+  },
+  {
     version: "1.4.1",
     date: "2026-12-06",
     title: "Domyślna data Auto-Planera AI od pierwszego wolnego dnia",

@@ -202,3 +202,14 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Integracja w Planerze i Auto-Planerze (`src/components/plan/plan-client.tsx`, `src/components/plan/auto-planner-dialog.tsx`):** Pobieranie nadchodzących wpisów przez `GET /api/meal-plans?from=...`, automatyczne wyliczanie daty początkowej dla wybranych slotów (z aktualizacją po zmianie slotów do czasu ręcznej edycji daty) oraz czytelna podpowiedź w UI.
 - [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/`):** Podbicie wersji do `1.4.1`, aktualizacja PRD, architektury i kontekstu.
 - [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.
+
+---
+
+## Usprawnienia po v1: Import przepisu ze strony internetowej (URL)
+
+- [x] **Moduł bezpiecznego pobierania stron (`src/lib/safe-fetch.ts`, `src/lib/safe-fetch.test.ts`):** Walidacja URL (`http:`/`https:`, porty 80/443, brak danych logowania, blokada `localhost`/`.local`/`.internal`), blokada zakresów prywatnych/LAN/CGNAT/link-local/ULA/IPv4-mapped IPv6, DNS pinning przeciwko DNS rebinding, ponowna walidacja przekierowań (maks. 5), timeout 12 s, limit 2 MB na strumieniu wejściowym i zdekompresowanym oraz testy jednostkowe.
+- [x] **Parser przepisów HTML i `schema.org/Recipe` (`src/lib/recipe-parser.ts`, `src/lib/recipe-parser.test.ts`):** Ekstrakcja danych JSON-LD (`@graph`, `HowToStep`, `HowToSection`, czasy ISO 8601, dekodowanie encji HTML) oraz fallback do oczyszczonego tekstu strony wraz z testami jednostkowymi.
+- [x] **Schematy Zod i endpoint `POST /api/ai/dishes/import-url` (`src/lib/ai/schemas.ts`, `src/app/api/ai/dishes/import-url/route.ts`):** Strukturyzacja i tłumaczenie przepisu na język polski przez OpenAI Responses API na modelu Rodziny, z pełną weryfikacją sesji, rate-limitingiem AI i ochroną przed Prompt Injection.
+- [x] **Integracja w formularzu potrawy (`src/components/dishes/types.ts`, `src/components/dishes/dish-form-client.tsx`):** Przycisk „Pobierz przepis z linku” przy polu `sourceUrl`, bezpośrednie wypełnienie pól formularza (nazwa, kategoria, porcje, czas, tagi, składniki, przepis) oraz okno potwierdzenia przed nadpisaniem istniejących danych.
+- [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/`, `README.md`):** Podbicie wersji do `1.5.0`, aktualizacja PRD, architektury, bezpieczeństwa (A10 SSRF), kontekstu (ADR-016) i README.
+- [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.

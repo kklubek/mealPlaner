@@ -11,6 +11,7 @@ Kompletna, bezpieczna i samohostowana aplikacja webowa (RWD + PWA) w języku pol
 - **Baza Potraw (`/dishes`):**
   - Książka kucharska Rodziny z wyszukiwaniem po nazwie, składnikach i tagach oraz filtrowaniem po kategoriach.
   - Ustrukturyzowane składniki (ilość, jednostka, dział sklepowy), opcjonalny przepis tekstowy i walidowany link zewnętrzny.
+  - Automatyczny import przepisu z podanego linku URL (**„Pobierz przepis z linku”**): bezpieczne pobranie strony z ochroną przed SSRF, odczyt danych `schema.org/Recipe` lub treści HTML i wypełnienie pól formularza przez Responses API.
   - Przycisk **„Uzupełnij składniki i przepis”** generujący propozycję przez Responses API (Structured Output) z oknem podglądu przed zapisem.
 - **Generator Pomysłów AI (`/ideas`):**
   - Dwa tryby: **„Mam składniki / na co mam ochotę”** oraz **„Zaproponuj coś, co mi posmakuje”** (poziom skomplikowania, czas, sposób przyrządzania, typ potrawy + opcjonalne **„Bazuj na moich smakach”** analizujące bazę potraw Rodziny).
@@ -37,7 +38,7 @@ Kompletna, bezpieczna i samohostowana aplikacja webowa (RWD + PWA) w języku pol
   - Izolacja wielorodzinna (brak IDOR): każde zapytanie weryfikuje sesję po stronie serwera i filtruje dane po `session.familyId`.
   - `bcryptjs` (koszt 12), podpisane ciasteczko `httpOnly` (`sameSite: 'lax'`, obsługa `X-Forwarded-Proto: https`), porównywanie kodów przez `crypto.timingSafeEqual`.
   - Rate-limiter uwzględniający `CF-Connecting-IP` / `X-Forwarded-For` na logowaniu, rejestracji, kodach zaproszeń i endpointach AI.
-  - Walidacja wejścia `zod`, brak `dangerouslySetInnerHTML`, brak `$queryRawUnsafe`, walidacja URL-i (`http://` / `https://`) + `rel="noopener noreferrer"`, nagłówki `CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`.
+  - Walidacja wejścia `zod`, brak `dangerouslySetInnerHTML`, brak `$queryRawUnsafe`, walidacja URL-i (`http://` / `https://`) + `rel="noopener noreferrer"`, ochrona SSRF przy imporcie przepisów z URL (blokada sieci prywatnych/LAN, DNS pinning, limity rozmiaru i czasu), nagłówki `CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`.
 
 ---
 
