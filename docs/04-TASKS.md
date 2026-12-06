@@ -231,3 +231,13 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Adaptacyjna zwięzłość i automatyczne ponowienie (`src/lib/ai/meal-plan-runner.ts`):** `buildSystemInstructions("DETAILED" | "COMPACT" | "ULTRA_COMPACT")`, pomocnik `requestWeeklyPlanResponse` z fallbackiem `400`, automatyczny retry przy `max_output_tokens` z obsługą `reasoning_tokens` (`reasoning.effort = "low"`) oraz wydłużenie `STALE_MEAL_PLAN_JOB_MS` do 4 min.
 - [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/`):** Podbicie wersji do `1.5.2` oraz aktualizacja architektury, kontekstu i checklisty zadań.
 - [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.
+
+---
+
+## Usprawnienia po v1: Wspólna obsługa limitu `max_output_tokens`, `reasoning_tokens` i ponowień we wszystkich funkcjach AI
+
+- [x] **Wspólny moduł wywołań Responses API (`src/lib/ai/responses.ts`, `src/lib/ai/responses.test.ts`):** Funkcja `createStructuredResponseWithRetry()` z automatycznym ponowieniem przy `incomplete_details.reason === "max_output_tokens"`, obniżaniem `reasoning.effort` do `"low"` przy wykryciu `reasoning_tokens` oraz fallbackami `400`/`404` (zdjęcie `reasoning`, ograniczenie `max_output_tokens` do `16000`, wyłączenie `tools`), wraz z 7 testami jednostkowymi.
+- [x] **Generator Pomysłów i Auto-Planer (`src/lib/ai/ideas-runner.ts`, `src/lib/ai/meal-plan-runner.ts`):** Podniesienie limitu w pomysłach do `10000`/`12000` (retry do `24000` w trybie `COMPACT`), wyrównanie `STALE_IDEAS_JOB_MS` do 4 min (`timeoutMs: 110_000`) oraz refaktoryzacja Auto-Planera na wspólny moduł `src/lib/ai/responses.ts`.
+- [x] **Pozostałe endpointy AI (`swap-slot`, `dishes/enrich`, `dishes/import-url`, `recipe-instructions`):** Podniesienie limitów `max_output_tokens`, dodanie zwięzłych wariantów instrukcji przy ponowieniu oraz jawna detekcja obcięcia odpowiedzi przez `isMaxOutputTokensIncomplete()`.
+- [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/`):** Podbicie wersji do `1.5.3` oraz aktualizacja architektury, kontekstu i checklisty zadań.
+- [x] **Weryfikacja końcowa:** `npm test` (40/40), `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.

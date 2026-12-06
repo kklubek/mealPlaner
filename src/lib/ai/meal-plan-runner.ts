@@ -18,6 +18,10 @@ import {
   type RecentMealContextItem,
 } from "@/lib/ai/meal-plan-diversity";
 import {
+  createStructuredResponseWithRetry,
+  isMaxOutputTokensIncomplete,
+} from "@/lib/ai/responses";
+import {
   aiWeeklyPlanOutputSchema,
   dishCategorySchema,
   ingredientUnitSchema,
@@ -295,71 +299,6 @@ class JobGenerationError extends Error {
   }
 }
 
-async function requestWeeklyPlanResponse(args: {
-  client: OpenAI;
-  model: string;
-  instructions: string;
-  input: string;
-  maxOutputTokens: number;
-  useLowReasoningEffort: boolean;
-}) {
-  let currentMaxTokens = args.maxOutputTokens;
-  let currentLowReasoning = args.useLowReasoningEffort;
-
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      return await args.client.responses.create({
-        model: args.model,
-        instructions: args.instructions,
-        input: args.input,
-        text: {
-          format: zodTextFormat(aiWeeklyPlanOutputSchema, "weekly_meal_plan"),
-        },
-        max_output_tokens: currentMaxTokens,
-        ...(currentLowReasoning ? { reasoning: { effort: "low" as const } } : {}),
-      });
-    } catch (error) {
-      if (error instanceof OpenAI.APIError && error.status === 400) {
-        const msg = error.message.toLowerCase();
-        let adjusted = false;
-
-        if (currentLowReasoning && msg.includes("reasoning")) {
-          currentLowReasoning = false;
-          adjusted = true;
-        }
-
-        if (
-          currentMaxTokens > 16000 &&
-          (msg.includes("max_output_tokens") ||
-            msg.includes("max_tokens") ||
-            msg.includes("maximum") ||
-            msg.includes("too large") ||
-            msg.includes("at most") ||
-            msg.includes("exceeds"))
-        ) {
-          currentMaxTokens = 16000;
-          adjusted = true;
-        }
-
-        if (adjusted) {
-          continue;
-        }
-      }
-      throw error;
-    }
-  }
-
-  return args.client.responses.create({
-    model: args.model,
-    instructions: args.instructions,
-    input: args.input,
-    text: {
-      format: zodTextFormat(aiWeeklyPlanOutputSchema, "weekly_meal_plan"),
-    },
-    max_output_tokens: currentMaxTokens,
-  });
-}
-
 /**
  * Executes an AI weekly meal plan generation job in the background and persists its outcome.
  */
@@ -448,41 +387,21 @@ export async function executeMealPlanJob(args: {
     });
     const inputJson = JSON.stringify(inputPayload);
 
-    let response = await requestWeeklyPlanResponse({
+    const { response } = await createStructuredResponseWithRetry({
       client,
       model,
       instructions: buildSystemInstructions(
         budget.useCompactInstructions ? "COMPACT" : "DETAILED",
       ),
+      retryInstructions: buildSystemInstructions("ULTRA_COMPACT"),
       input: inputJson,
-      maxOutputTokens: budget.initialMaxOutputTokens,
-      useLowReasoningEffort: false,
+      textFormat: zodTextFormat(aiWeeklyPlanOutputSchema, "weekly_meal_plan"),
+      initialMaxOutputTokens: budget.initialMaxOutputTokens,
+      retryMaxOutputTokens: budget.retryMaxOutputTokens,
+      logContext: "/api/ai/meal-plan",
     });
 
-    if (
-      response.status === "incomplete" &&
-      response.incomplete_details?.reason === "max_output_tokens"
-    ) {
-      const reasoningTokens =
-        response.usage?.output_tokens_details?.reasoning_tokens ?? 0;
-      console.warn(
-        `[AI] Przekroczono max_output_tokens (${budget.initialMaxOutputTokens}, reasoningTokens=${reasoningTokens}) w /api/ai/meal-plan — ponawiam w trybie zwięzłym.`,
-      );
-
-      response = await requestWeeklyPlanResponse({
-        client,
-        model,
-        instructions: buildSystemInstructions("ULTRA_COMPACT"),
-        input: inputJson,
-        maxOutputTokens: budget.retryMaxOutputTokens,
-        useLowReasoningEffort: reasoningTokens > 0,
-      });
-    }
-
-    if (
-      response.status === "incomplete" &&
-      response.incomplete_details?.reason === "max_output_tokens"
-    ) {
+    if (isMaxOutputTokensIncomplete(response)) {
       throw new JobGenerationError(
         "Wygenerowany plan przekroczył limit długości odpowiedzi AI. Zmniejsz liczbę dni lub slotów albo wybierz tryb „Miks” (szczegółowe przepisy możesz rozwinąć przy zatwierdzaniu).",
       );

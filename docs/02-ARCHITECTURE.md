@@ -133,6 +133,8 @@ mealPlaner/
 │       │   ├── meal-plan-diversity.test.ts # Testy jednostkowe logiki różnorodności (node --test)
 │       │   ├── meal-plan-runner.ts    # Wykonanie zadań Auto-Planera w tle + wygaszanie + parseStoredDraft
 │       │   ├── recipe-instructions.ts # Rozwijanie szczegółowych przepisów krok po kroku wyłącznie z istniejących składników
+│       │   ├── responses.ts           # Wspólny wrapper OpenAI Responses API (retry przy max_output_tokens, reasoning.effort=low, fallbacki)
+│       │   ├── responses.test.ts      # Testy jednostkowe wrappera Responses API (node --test)
 │       │   └── schemas.ts             # Schematy zod dla Structured Outputs
 │       ├── shopping-aggregator.ts     # Agregacja składników, skalowanie, konwersja g->kg i ml->l
 │       ├── shopping-aggregator.test.ts # Testy jednostkowe silnika agregacji (node --test)
@@ -436,8 +438,9 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
   `embedding`, `whisper`, `tts`, `dall-e`, `moderation`, `audio`, `realtime`, `transcribe`, `sora`, `babbage`, `davinci`.
 - Sortowanie malejąco po polu `created` (najnowsze modele na początku listy).
 
-### Structured Outputs i `web_search`
+### Structured Outputs, budżety tokenów i `web_search`
 - Wszystkie wywołania generujące dane domenowe korzystają z `openai.responses.create` ze schematem JSON wygenerowanym z `zod` (np. przez `zodTextFormat` z `openai/helpers/zod` lub jawnym JSON Schema walidowanym następnie przez `zod.parse()`).
+- **Wspólny mechanizm limitów `max_output_tokens`, ponowień i `reasoning.effort = "low"` (`src/lib/ai/responses.ts`):** Wszystkie funkcje AI generujące strukturalny JSON (`ideas-runner.ts`, `meal-plan-runner.ts`, `swap-slot`, `dishes/enrich`, `dishes/import-url`, `recipe-instructions.ts`) wywołują `createStructuredResponseWithRetry()`. Gdy model przerwie generowanie z powodu `incomplete_details.reason === "max_output_tokens"`, moduł automatycznie ponawia zapytanie z wyższym budżetem tokenów wyjściowych, zwięzłym wariantem instrukcji (`COMPACT`/`ULTRA_COMPACT`) oraz `reasoning: { effort: "low" }` (jeśli zużyto `reasoning_tokens`), stosując przy błędach `400`/`404` bezpieczny fallback kompatybilności (zdjęcie `reasoning`, ograniczenie `max_output_tokens` do `16000` lub wyłączenie `tools`).
 - **Separacja instrukcji od danych użytkownika:** Rola systemowa i ścisłe reguły formatowania trafiają do parametru `instructions`, natomiast dane użytkownika (składniki w lodówce, uwagi do planu, nazwy potraw) są przekazywane wyłącznie w `input` jako strukturalne dane.
 - **Tryb hybrydowy linków i fallback `web_search`:**
   - Linki wyszukiwania (*Google*, *Kwestia Smaku*, *AniaGotuje*) generowane są zawsze deterministycznie w kodzie po stronie serwera/klienta (`encodeURIComponent`).

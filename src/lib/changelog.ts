@@ -14,6 +14,17 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: "1.5.3",
+    date: "2026-12-06",
+    title: "Naprawa limitu długości w Generatorze Pomysłów i pozostałych funkcjach AI",
+    summary:
+      "Wszystkie funkcje AI korzystają teraz ze wspólnego mechanizmu większych limitów tokenów, zwięzłego trybu ponowienia oraz obniżania reasoning.effort dla modeli z rozumowaniem.",
+    fixed: [
+      "Usunięto błąd „Odpowiedź modelu AI przekroczyła limit długości” w Generatorze Pomysłów AI (podniesienie budżetu z 6500 do 10000/12000 oraz automatyczne ponowienie do 24000 w trybie zwięzłym i z reasoning.effort = low).",
+      "Zabezpieczono tym samym wspólnym mechanizmem podmianę pojedynczego slotu, uzupełnianie potraw, import przepisu z linku oraz rozwijanie szczegółowych instrukcji krok po kroku.",
+    ],
+  },
+  {
     version: "1.5.2",
     date: "2026-12-06",
     title: "Naprawa limitu długości przy generowaniu planu na 7 dni",

@@ -2,6 +2,13 @@
 
 Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
 
+## [1.5.3] - 2026-12-06
+
+### Poprawki
+- **Ujednolicona obsługa limitu długości (`max_output_tokens`) i `reasoning_tokens` dla Generatora Pomysłów oraz pozostałych endpointów AI:** Wyodrębniono wspólny moduł `src/lib/ai/responses.ts` (`createStructuredResponseWithRetry`) z automatycznym ponowieniem w trybie zwięzłym, podniesionym budżetem tokenów wyjściowych oraz obniżeniem `reasoning.effort` do `low` (z fallbackiem `400`/`404` dla modeli bez parametru `reasoning`, niższego limitu `16000` lub narzędzia `web_search_preview`).
+- **Generator Pomysłów AI (`src/lib/ai/ideas-runner.ts`):** Podniesiono limit `max_output_tokens` z `6500` do `10000` (`12000` z Web Search) oraz do `24000` przy ponowieniu w trybie zwięzłym, wyrównując też czas wygaszania zadań w tle (`STALE_IDEAS_JOB_MS`) do 4 minut.
+- **Pozostałe funkcje AI:** Podniesiono budżety tokenów i dodano automatyczne ponowienie w trybie zwięzłym oraz jawną detekcję obcięcia odpowiedzi (`isMaxOutputTokensIncomplete`) w podmianie pojedynczego slotu (`/api/ai/meal-plan/swap-slot`), uzupełnianiu potrawy (`/api/ai/dishes/enrich`), imporcie przepisu z linku (`/api/ai/dishes/import-url`) oraz rozwijaniu instrukcji krok po kroku (`src/lib/ai/recipe-instructions.ts`).
+
 ## [1.5.2] - 2026-12-06
 
 ### Poprawki
