@@ -14,6 +14,17 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: "1.4.1",
+    date: "2026-12-06",
+    title: "Domyślna data Auto-Planera AI od pierwszego wolnego dnia",
+    summary:
+      "Konfigurator nowego planu posiłków automatycznie wybiera pierwszy dzień bez zaplanowanych wybranych typów posiłków.",
+    improved: [
+      "Automatyczne ustawianie daty początkowej w Auto-Planerze AI na pierwszy dzień (od dzisiaj lub od wybranego przyszłego tygodnia), w którym żaden z zaznaczonych slotów posiłków nie jest jeszcze zaplanowany.",
+      "Dynamiczne przeliczanie proponowanej daty po zmianie zaznaczonych typów posiłków, dopóki użytkownik ręcznie nie zmodyfikuje daty.",
+    ],
+  },
+  {
     version: "1.4.0",
     date: "2026-12-06",
     title: "Większa różnorodność Auto-Planera AI i podmiana wariantów w Drafcie",

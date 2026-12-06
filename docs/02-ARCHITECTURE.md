@@ -130,6 +130,8 @@ mealPlaner/
 │       │   └── schemas.ts             # Schematy zod dla Structured Outputs
 │       ├── shopping-aggregator.ts     # Agregacja składników, skalowanie, konwersja g->kg i ml->l
 │       ├── shopping-aggregator.test.ts # Testy jednostkowe silnika agregacji (node --test)
+│       ├── meal-plan-schedule.ts      # Wyznaczanie pierwszego wolnego dnia dla wybranych slotów
+│       ├── meal-plan-schedule.test.ts # Testy jednostkowe planowania dat startowych (node --test)
 │       ├── date-utils.ts              # Czyste helpery dat UTC (YYYY-MM-DD) i polskie nazwy dni
 │       ├── utils.ts                   # Helper cn() (clsx + tailwind-merge)
 │       ├── ui-theme.ts                # Spójna mapa kolorów i ikon domenowych (sloty, kategorie, działy)

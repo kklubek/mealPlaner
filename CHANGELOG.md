@@ -2,6 +2,11 @@
 
 Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
 
+## [1.4.1] - 2026-12-06
+
+### Ulepszenia
+- **Inteligentna domyślna data startowa w Auto-Planerze AI:** Konfigurator „Zaplanuj automatycznie z AI” automatycznie wyszukuje i ustawia jako datę początkową pierwszy dzień (od dzisiaj lub od początku oglądanego przyszłego tygodnia), w którym nie ma jeszcze zaplanowanego żadnego z wybranych typów posiłków (np. `Zupa`, `Obiad`), z natychmiastowym przeliczeniem przy przełączaniu slotów i zachowaniem ręcznego wyboru użytkownika.
+
 ## [1.4.0] - 2026-12-06
 
 ### Nowości

@@ -193,3 +193,12 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Akcje w podglądzie Draftu (`src/components/plan/auto-planner-dialog.tsx`):** Przyciski **„Wylosuj inny wariant”** (z akumulacją `excludeTitles`) oraz **„Inna propozycja AI”** na pojedynczym slocie (z obsługą par 2-dniowych `isLeftover`).
 - [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/`, `README.md`):** Podbicie wersji do `1.4.0`, aktualizacja architektury, kontekstu (ADR-015) i README.
 - [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.
+
+---
+
+## Usprawnienia po v1: Domyślna data początkowa Auto-Planera AI od pierwszego wolnego dnia
+
+- [x] **Logika wyznaczania pierwszego wolnego dnia (`src/lib/meal-plan-schedule.ts`, `src/lib/meal-plan-schedule.test.ts`):** Funkcje `resolveAutoPlanSearchStartDate` i `findFirstUnplannedDate` wraz z testami jednostkowymi w `npm test`.
+- [x] **Integracja w Planerze i Auto-Planerze (`src/components/plan/plan-client.tsx`, `src/components/plan/auto-planner-dialog.tsx`):** Pobieranie nadchodzących wpisów przez `GET /api/meal-plans?from=...`, automatyczne wyliczanie daty początkowej dla wybranych slotów (z aktualizacją po zmianie slotów do czasu ręcznej edycji daty) oraz czytelna podpowiedź w UI.
+- [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/`):** Podbicie wersji do `1.4.1`, aktualizacja PRD, architektury i kontekstu.
+- [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.

@@ -18,7 +18,13 @@ import {
   addDays,
   formatPolishDayMonth,
   getPolishWeekdayName,
+  getTodayDateString,
 } from "@/lib/date-utils";
+import {
+  findFirstUnplannedDate,
+  resolveAutoPlanSearchStartDate,
+  type ScheduledMealSlot,
+} from "@/lib/meal-plan-schedule";
 import {
   DIET_OPTIONS,
   MEAL_SLOT_LABELS,
@@ -48,6 +54,8 @@ interface AutoPlannerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultStartDate: string;
+  todayStr: string;
+  currentEntries: ReadonlyArray<ScheduledMealSlot>;
   dishes: DishOptionDto[];
   onCommitted: (summaryMessage: string) => void;
   onBackgroundStatusChange?: (status: AutoPlanBackgroundStatus) => void;
@@ -138,22 +146,41 @@ function clearStoredJobId(): void {
   }
 }
 
+const DEFAULT_SELECTED_SLOTS: MealSlot[] = ["SOUP", "MAIN"];
+
 export function AutoPlannerDialog({
   open,
   onOpenChange,
   defaultStartDate,
+  todayStr,
+  currentEntries,
   dishes,
   onCommitted,
   onBackgroundStatusChange,
 }: AutoPlannerDialogProps) {
   const [step, setStep] = React.useState<"config" | "draft">("config");
 
-  const [startDate, setStartDate] = React.useState(defaultStartDate);
+  const initialSearchFromDate = resolveAutoPlanSearchStartDate(
+    defaultStartDate,
+    todayStr,
+  );
+  const [searchFromDate, setSearchFromDate] = React.useState(initialSearchFromDate);
+  const [scheduledEntries, setScheduledEntries] = React.useState<ScheduledMealSlot[]>(
+    () => [...currentEntries],
+  );
+  const [hasManualStartDate, setHasManualStartDate] = React.useState(false);
+  const [isLoadingSchedule, setIsLoadingSchedule] = React.useState(false);
+  const [selectedSlots, setSelectedSlots] = React.useState<MealSlot[]>(
+    DEFAULT_SELECTED_SLOTS,
+  );
+  const [startDate, setStartDate] = React.useState(() =>
+    findFirstUnplannedDate(
+      initialSearchFromDate,
+      DEFAULT_SELECTED_SLOTS,
+      currentEntries,
+    ),
+  );
   const [daysCount, setDaysCount] = React.useState("7");
-  const [selectedSlots, setSelectedSlots] = React.useState<MealSlot[]>([
-    "SOUP",
-    "MAIN",
-  ]);
   const [source, setSource] = React.useState<PlanSourceMode>(
     dishes.length > 0 ? "MIXED" : "AI_ONLY",
   );
@@ -190,6 +217,11 @@ export function AutoPlannerDialog({
     React.useState(false);
   const [overwriteExistingSlots, setOverwriteExistingSlots] = React.useState(false);
 
+  const currentEntriesRef = React.useRef(currentEntries);
+  React.useEffect(() => {
+    currentEntriesRef.current = currentEntries;
+  }, [currentEntries]);
+
   const onBackgroundStatusChangeRef = React.useRef(onBackgroundStatusChange);
   React.useEffect(() => {
     onBackgroundStatusChangeRef.current = onBackgroundStatusChange;
@@ -218,16 +250,108 @@ export function AutoPlannerDialog({
     [],
   );
 
-  // Sync defaultStartDate only when idle on config step
+  // Sync search bounds and load upcoming scheduled slots when opening config step
   React.useEffect(() => {
-    if (open && !isGenerating && !activeJobId && step === "config") {
-      setStartDate(defaultStartDate);
-      setExpandNewDishInstructions(false);
-      setExcludedVariantTitles([]);
-      setSlotExcludedTitles({});
-      setSwappingDraftKey(null);
+    if (!open) {
+      setHasManualStartDate(false);
+      setIsLoadingSchedule(false);
+      return;
     }
+
+    if (isGenerating || activeJobId || step !== "config") {
+      return;
+    }
+
+    const nextSearchFrom = resolveAutoPlanSearchStartDate(
+      defaultStartDate,
+      getTodayDateString(),
+    );
+    setSearchFromDate(nextSearchFrom);
+    setScheduledEntries([...currentEntriesRef.current]);
+    setExpandNewDishInstructions(false);
+    setExcludedVariantTitles([]);
+    setSlotExcludedTitles({});
+    setSwappingDraftKey(null);
+
+    let cancelled = false;
+    const controller = new AbortController();
+    setIsLoadingSchedule(true);
+
+    async function loadUpcomingSchedule() {
+      try {
+        const response = await fetch(
+          `/api/meal-plans?from=${encodeURIComponent(nextSearchFrom)}`,
+          {
+            method: "GET",
+            cache: "no-store",
+            signal: controller.signal,
+          },
+        );
+        if (!response.ok || cancelled) {
+          return;
+        }
+        const data = (await response.json().catch(() => null)) as {
+          entries?: Array<{ date?: unknown; slot?: unknown }>;
+        } | null;
+        if (cancelled || !Array.isArray(data?.entries)) {
+          return;
+        }
+
+        const normalized: ScheduledMealSlot[] = [];
+        for (const item of data.entries) {
+          if (
+            typeof item.date === "string" &&
+            typeof item.slot === "string" &&
+            MEAL_SLOT_ORDER.includes(item.slot as MealSlot)
+          ) {
+            normalized.push({
+              date: item.date.slice(0, 10),
+              slot: item.slot as MealSlot,
+            });
+          }
+        }
+        setScheduledEntries(normalized);
+      } catch {
+        // Keep visible-week fallback entries when upcoming schedule fetch fails
+      } finally {
+        if (!cancelled) {
+          setIsLoadingSchedule(false);
+        }
+      }
+    }
+
+    void loadUpcomingSchedule();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [open, defaultStartDate, isGenerating, activeJobId, step]);
+
+  const suggestedStartDate = React.useMemo(
+    () =>
+      findFirstUnplannedDate(searchFromDate, selectedSlots, scheduledEntries),
+    [searchFromDate, selectedSlots, scheduledEntries],
+  );
+
+  React.useEffect(() => {
+    if (
+      open &&
+      !isGenerating &&
+      !activeJobId &&
+      step === "config" &&
+      !hasManualStartDate
+    ) {
+      setStartDate(suggestedStartDate);
+    }
+  }, [
+    open,
+    isGenerating,
+    activeJobId,
+    step,
+    hasManualStartDate,
+    suggestedStartDate,
+  ]);
 
   // Restore stored or active family background job on mount
   React.useEffect(() => {
@@ -830,6 +954,7 @@ export function AutoPlannerDialog({
       }
 
       clearStoredJobId();
+      setHasManualStartDate(false);
       setExcludedVariantTitles([]);
       setSlotExcludedTitles({});
       setSwappingDraftKey(null);
@@ -894,44 +1019,56 @@ export function AutoPlannerDialog({
 
       {step === "config" ? (
         <form onSubmit={handleGenerateDraft} className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="auto-plan-start">Data początkowa</Label>
-              <Input
-                id="auto-plan-start"
-                type="date"
-                required
-                disabled={isGenerating}
-                value={startDate}
-                onChange={(event) => setStartDate(event.target.value)}
-              />
+          <div className="space-y-1.5">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="auto-plan-start">Data początkowa</Label>
+                <Input
+                  id="auto-plan-start"
+                  type="date"
+                  required
+                  disabled={isGenerating}
+                  value={startDate}
+                  onChange={(event) => {
+                    setStartDate(event.target.value);
+                    setHasManualStartDate(true);
+                  }}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="auto-plan-days">Liczba dni (1–14)</Label>
+                <Input
+                  id="auto-plan-days"
+                  type="number"
+                  min={1}
+                  max={14}
+                  required
+                  disabled={isGenerating}
+                  value={daysCount}
+                  onChange={(event) => setDaysCount(event.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="auto-plan-servings">Domyślne porcje</Label>
+                <Input
+                  id="auto-plan-servings"
+                  type="number"
+                  min={1}
+                  max={30}
+                  required
+                  disabled={isGenerating}
+                  value={defaultServings}
+                  onChange={(event) => setDefaultServings(event.target.value)}
+                />
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="auto-plan-days">Liczba dni (1–14)</Label>
-              <Input
-                id="auto-plan-days"
-                type="number"
-                min={1}
-                max={14}
-                required
-                disabled={isGenerating}
-                value={daysCount}
-                onChange={(event) => setDaysCount(event.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="auto-plan-servings">Domyślne porcje</Label>
-              <Input
-                id="auto-plan-servings"
-                type="number"
-                min={1}
-                max={30}
-                required
-                disabled={isGenerating}
-                value={defaultServings}
-                onChange={(event) => setDefaultServings(event.target.value)}
-              />
-            </div>
+            {!hasManualStartDate ? (
+              <p className="text-[11px] text-[var(--muted-foreground)]">
+                {isLoadingSchedule
+                  ? "Sprawdzanie pierwszego wolnego dnia dla wybranych typów posiłków..."
+                  : "Domyślnie wybrano pierwszy dzień bez zaplanowanych wybranych typów posiłków."}
+              </p>
+            ) : null}
           </div>
 
           <div className="space-y-2">

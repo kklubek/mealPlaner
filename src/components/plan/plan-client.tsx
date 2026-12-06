@@ -123,6 +123,14 @@ export function PlanClient({
 
   const weekDates = React.useMemo(() => getWeekDates(weekMonday), [weekMonday]);
   const weekSunday = React.useMemo(() => addDays(weekMonday, 6), [weekMonday]);
+  const currentWeekScheduledSlots = React.useMemo(
+    () =>
+      entries.map((entry) => ({
+        date: normalizeEntryDate(entry.date),
+        slot: entry.slot,
+      })),
+    [entries],
+  );
 
   const entriesByDate = React.useMemo(() => {
     const map = new Map<string, MealPlanEntryDto[]>();
@@ -1008,6 +1016,8 @@ export function PlanClient({
         open={autoPlannerOpen}
         onOpenChange={setAutoPlannerOpen}
         defaultStartDate={weekMonday}
+        todayStr={todayStr}
+        currentEntries={currentWeekScheduledSlots}
         dishes={dishes}
         onBackgroundStatusChange={setAutoPlanBgStatus}
         onCommitted={async (msg) => {

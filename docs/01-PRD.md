@@ -149,7 +149,7 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
 
 #### Szczegółowe wymagania – D2. Automatyczny Planer Tygodniowy AI
 1. **Konfigurator („Zaplanuj automatycznie z AI”):**
-   - Zakres dat: data początkowa + liczba dni (domyślnie 7 dni, zakres 1–14 dni).
+   - Zakres dat: data początkowa (domyślnie pierwszy dzień od dzisiaj lub początku oglądanego przyszłego tygodnia, w którym nie ma zaplanowanego żadnego z wybranych typów posiłków, przeliczana dynamicznie przy zmianie slotów do czasu ręcznej edycji) + liczba dni (domyślnie 7 dni, zakres 1–14 dni).
    - Wybór slotów do zaplanowania (checkboxy: `Śniadanie`, `Zupa`, `Obiad / Drugie danie`, `Kolacja`, `Przekąska` – domyślnie zaznaczone np. `Zupa` i `Obiad / Drugie danie` lub wybrane przez użytkownika).
    - Źródło potraw:
      - `Tylko baza` (`DB_ONLY`) – AI wybiera wyłącznie istniejące `dishId` z bazy Rodziny.
