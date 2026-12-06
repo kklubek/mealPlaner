@@ -182,3 +182,14 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Źródło prawdy wersji i rejestr zmian (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`):** Ustawienie wersji `1.3.0`, utworzenie pliku `CHANGELOG.md` oraz modułu `src/lib/changelog.ts` pobierającego `APP_VERSION` bezpośrednio z `package.json`.
 - [x] **Ekran `/changelog` i nawigacja (`src/app/(dashboard)/changelog/page.tsx`, `src/middleware.ts`, `AppShell`, `FamilySettingsClient`):** Chroniona trasa `/changelog`, link z numerem wersji w stopce panelu bocznego oraz karta „O aplikacji” w zakładce `Rodzina`.
 - [x] Aktualizacja dokumentacji (`docs/01-PRD.md`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md`) oraz weryfikacja (`npx tsc --noEmit`, `npm test`, `npm run build`).
+
+---
+
+## Usprawnienia po v1: Różnorodność Auto-Planera AI oraz podmiana wariantów w Drafcie
+
+- [x] **Moduł logiki różnorodności i testy jednostkowe (`src/lib/ai/meal-plan-diversity.ts`, `src/lib/ai/meal-plan-diversity.test.ts`):** Ekstrakcja kluczowych składników, budowa historii `recentMeals` (z `Dish` i `customTitle`), adaptacyjne wyliczanie proporcji `MIXED` przy małej puli nieużywanych potraw, deduplikacja tytułów i normalizacja nowych potraw AI.
+- [x] **Kontekst historii i reguły różnorodności (`src/lib/ai/meal-plan-runner.ts`, `src/lib/ai/schemas.ts`):** Przekazywanie `recentMeals` we wszystkich trybach (w tym `AI_ONLY`), obsługa `excludeTitles`, rozbudowane reguły rotacji białek, baz węglowodanowych, stylów zup i profili smakowych oraz adaptacyjne `mixingGuidance`.
+- [x] **Podmiana pojedynczego slotu (`POST /api/ai/meal-plan/swap-slot`):** Nowy endpoint AI z pełną weryfikacją sesji, rate-limitingiem i izolacją `familyId`, generujący alternatywę dla jednego slotu w Drafcie.
+- [x] **Akcje w podglądzie Draftu (`src/components/plan/auto-planner-dialog.tsx`):** Przyciski **„Wylosuj inny wariant”** (z akumulacją `excludeTitles`) oraz **„Inna propozycja AI”** na pojedynczym slocie (z obsługą par 2-dniowych `isLeftover`).
+- [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/`, `README.md`):** Podbicie wersji do `1.4.0`, aktualizacja architektury, kontekstu (ADR-015) i README.
+- [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.

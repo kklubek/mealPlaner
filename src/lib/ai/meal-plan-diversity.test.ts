@@ -1,0 +1,221 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  buildRecentMealsContext,
+  computeMixingGuidance,
+  dedupeTitles,
+  extractKeyIngredients,
+  normalizeAiNewDish,
+} from "./meal-plan-diversity.ts";
+
+test("extractKeyIngredients pomija podstawowe przyprawy/tłuszcze i ogranicza liczbę pozycji", () => {
+  const result = extractKeyIngredients(
+    [
+      "Sól",
+      "pieprz czarny",
+      "Oliwa z oliwek",
+      "woda",
+      "Pierś z kurczaka",
+      "  pierś   z kurczaka ",
+      "Ryż jaśminowy",
+      "Mleczko kokosowe",
+      "Papryka czerwona",
+      "Imbir świeży",
+      "Kolendra",
+    ],
+    4,
+  );
+
+  assert.deepEqual(result, [
+    "Pierś z kurczaka",
+    "Ryż jaśminowy",
+    "Mleczko kokosowe",
+    "Papryka czerwona",
+  ]);
+});
+
+test("buildRecentMealsContext obsługuje Dish oraz customTitle i deduplikuje dania 2-dniowe", () => {
+  const result = buildRecentMealsContext(
+    [
+      {
+        date: "2026-12-05",
+        slotLabel: "Zupa",
+        isLeftover: true,
+        dishName: "Zupa pomidorowa",
+        customTitle: null,
+        categoryLabel: "Zupa",
+        tags: ["klasyczna"],
+        ingredientNames: ["Passata pomidorowa", "Bulion", "Sól"],
+      },
+      {
+        date: "2026-12-04",
+        slotLabel: "Zupa",
+        isLeftover: false,
+        dishName: "Zupa pomidorowa",
+        customTitle: null,
+        categoryLabel: "Zupa",
+        tags: ["klasyczna", "z ryżem"],
+        ingredientNames: ["Passata pomidorowa", "Bulion", "Śmietana 18%", "Ryż"],
+      },
+      {
+        date: "2026-12-04",
+        slotLabel: "Obiad / Drugie danie",
+        isLeftover: false,
+        dishName: null,
+        customTitle: "  Kurczak curry z ryżem ",
+        categoryLabel: null,
+        tags: [],
+        ingredientNames: [],
+      },
+    ],
+    40,
+  );
+
+  assert.equal(result.length, 2);
+  assert.equal(result[0]?.name, "Zupa pomidorowa");
+  assert.equal(result[0]?.date, "2026-12-05");
+  assert.deepEqual(result[0]?.keyIngredients, ["Passata pomidorowa", "Bulion"]);
+
+  assert.equal(result[1]?.name, "Kurczak curry z ryżem");
+  assert.equal(result[1]?.category, null);
+});
+
+test("computeMixingGuidance dla MIXED skaluje udział bazy przy małej liczbie świeżych dań", () => {
+  const baseDishes = [
+    { id: "d1", name: "Pomidorowa", category: "SOUP" as const },
+    { id: "d2", name: "Rosół", category: "SOUP" as const },
+    { id: "d3", name: "Schabowy", category: "MAIN_COURSE" as const },
+    { id: "d4", name: "Risotto", category: "ONE_POT" as const },
+  ];
+
+  // 4 dni, sloty SOUP (2 unikalne przy cookTwoDays) + MAIN (4 unikalne) = 6 potrzebnych
+  // Tylko 1 świeża potrawa w bazie (d4), bo d1..d3 były użyte ostatnio
+  const smallFresh = computeMixingGuidance({
+    source: "MIXED",
+    daysCount: 4,
+    slots: ["SOUP", "MAIN"],
+    cookTwoDaysForSoupsAndOnePot: true,
+    avoidLast14Days: true,
+    dishes: baseDishes,
+    recentlyUsedDishIds: new Set(["d1", "d2", "d3"]),
+    excludeTitles: [],
+  });
+
+  assert.equal(smallFresh.estimatedUniqueMealsNeeded, 6);
+  assert.equal(smallFresh.freshEligibleDishesCount, 1);
+  assert.equal(smallFresh.maxFromDbUniqueDishes, 1);
+  assert.equal(smallFresh.recommendedDbPercent, 17);
+  assert.equal(smallFresh.recommendedAiNewPercent, 83);
+
+  // Gdy wykluczymy również d4 przez excludeTitles -> 0% bazy, 100% AI_NEW
+  const zeroFresh = computeMixingGuidance({
+    source: "MIXED",
+    daysCount: 4,
+    slots: ["SOUP", "MAIN"],
+    cookTwoDaysForSoupsAndOnePot: true,
+    avoidLast14Days: true,
+    dishes: baseDishes,
+    recentlyUsedDishIds: new Set(["d1", "d2", "d3"]),
+    excludeTitles: ["risotto"],
+  });
+
+  assert.equal(zeroFresh.freshEligibleDishesCount, 0);
+  assert.equal(zeroFresh.maxFromDbUniqueDishes, 0);
+  assert.equal(zeroFresh.recommendedDbPercent, 0);
+  assert.equal(zeroFresh.recommendedAiNewPercent, 100);
+});
+
+test("computeMixingGuidance obsługuje DB_ONLY, AI_ONLY i dużą bazę MIXED", () => {
+  const manyDishes = Array.from({ length: 10 }, (_, idx) => ({
+    id: `m-${idx}`,
+    name: `Danie ${idx}`,
+    category: "MAIN_COURSE" as const,
+  }));
+
+  const fullMixed = computeMixingGuidance({
+    source: "MIXED",
+    daysCount: 5,
+    slots: ["MAIN"],
+    cookTwoDaysForSoupsAndOnePot: true,
+    avoidLast14Days: true,
+    dishes: manyDishes,
+    recentlyUsedDishIds: new Set(),
+    excludeTitles: [],
+  });
+  assert.equal(fullMixed.recommendedDbPercent, 70);
+  assert.equal(fullMixed.recommendedAiNewPercent, 30);
+
+  const dbOnly = computeMixingGuidance({
+    source: "DB_ONLY",
+    daysCount: 5,
+    slots: ["MAIN"],
+    cookTwoDaysForSoupsAndOnePot: true,
+    avoidLast14Days: true,
+    dishes: manyDishes,
+    recentlyUsedDishIds: new Set(),
+    excludeTitles: [],
+  });
+  assert.equal(dbOnly.recommendedDbPercent, 100);
+  assert.equal(dbOnly.recommendedAiNewPercent, 0);
+
+  const aiOnly = computeMixingGuidance({
+    source: "AI_ONLY",
+    daysCount: 5,
+    slots: ["MAIN"],
+    cookTwoDaysForSoupsAndOnePot: true,
+    avoidLast14Days: true,
+    dishes: manyDishes,
+    recentlyUsedDishIds: new Set(),
+    excludeTitles: [],
+  });
+  assert.equal(aiOnly.recommendedDbPercent, 0);
+  assert.equal(aiOnly.recommendedAiNewPercent, 100);
+});
+
+test("dedupeTitles deduplikuje bez względu na wielkość liter i zachowuje najnowsze", () => {
+  const result = dedupeTitles(
+    ["Zupa pomidorowa", "Spaghetti", "  zupa   pomidorowa ", "Curry", "Tacos"],
+    3,
+  );
+  assert.deepEqual(result, ["zupa pomidorowa", "Curry", "Tacos"]);
+});
+
+test("normalizeAiNewDish normalizuje pola i odrzuca zbyt krótkie nazwy", () => {
+  assert.equal(
+    normalizeAiNewDish(
+      {
+        name: "A",
+        category: "MAIN_COURSE",
+        defaultServings: 4,
+        prepTimeMinutes: 30,
+        instructions: "1. Krok",
+        tags: [],
+        ingredients: [],
+      },
+      4,
+    ),
+    null,
+  );
+
+  const valid = normalizeAiNewDish(
+    {
+      name: "  Szakszuka z fetą ",
+      category: "BREAKFAST",
+      defaultServings: 0,
+      prepTimeMinutes: 25,
+      instructions: "1. Podsmaż cebulę.",
+      tags: ["szybkie", "SZYBKIE", "bez mięsa"],
+      ingredients: [
+        { name: "Jajka", amount: 4, unit: "SZT", shoppingCategory: "DAIRY" },
+        { name: "", amount: 10, unit: "G", shoppingCategory: "OTHER" },
+      ],
+    },
+    2,
+  );
+
+  assert.ok(valid);
+  assert.equal(valid.name, "Szakszuka z fetą");
+  assert.equal(valid.defaultServings, 2);
+  assert.deepEqual(valid.tags, ["szybkie", "bez mięsa"]);
+  assert.equal(valid.ingredients.length, 1);
+});

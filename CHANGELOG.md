@@ -2,6 +2,13 @@
 
 Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
 
+## [1.4.0] - 2026-12-06
+
+### Nowości
+- **Różnorodność planów i pełna historia posiłków w Auto-Planerze AI:** Kontekst `recentMeals` (ostatnie 14 dni oraz sąsiednie dni, zarówno z bazy `Dish`, jak i wpisów własnych `customTitle`, wraz z tagami i głównymi składnikami) jest teraz przekazywany we wszystkich trybach (również `AI_ONLY`), a AI kieruje się regułami rotacji białek, baz węglowodanowych, stylów zup i profili smakowych.
+- **Adaptacyjny tryb „Miks”:** Przy niewielkiej puli nieużywanych ostatnio potraw w domowej bazie backend automatycznie skaluje rekomendowany udział bazy i nowości AI (`mixingGuidance`), zapobiegając powtórkom.
+- **Akcje „Wylosuj inny wariant” oraz „Inna propozycja AI” w Drafcie:** Możliwość wygenerowania nowego wariantu całego planu (z automatycznym wykluczeniem dotychczasowych propozycji `excludeTitles`) lub szybkiej podmiany pojedynczego slotu przez AI (`POST /api/ai/meal-plan/swap-slot`) z automatyczną aktualizacją dnia 2 dla dań 2-dniowych.
+
 ## [1.3.0] - 2026-12-05
 
 ### Nowości

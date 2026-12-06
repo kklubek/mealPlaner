@@ -340,6 +340,56 @@ export const weeklyPlanRequestSchema = z.object({
     .max(500, "Dodatkowe uwagi mogą mieć maksymalnie 500 znaków.")
     .optional()
     .default(""),
+  excludeTitles: z
+    .array(z.string().trim().min(1).max(120))
+    .max(50, "Przekroczono limit wykluczonych tytułów.")
+    .optional()
+    .default([]),
+});
+
+export const swapDraftSlotRequestSchema = z.object({
+  date: z
+    .string({ required_error: "Wybierz datę." })
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Nieprawidłowy format daty."),
+  slot: mealSlotSchema,
+  servings: z
+    .number({ invalid_type_error: "Liczba porcji musi być liczbą." })
+    .int("Liczba porcji musi być liczbą całkowitą.")
+    .min(1)
+    .max(30)
+    .default(4),
+  source: weeklyPlanSourceSchema.default("MIXED"),
+  cuisine: z.string().trim().max(60).optional().default(""),
+  diets: z.array(dietSchema).max(8).optional().default([]),
+  meatlessOrFishFriday: z.boolean().optional().default(false),
+  avoidLast14Days: z.boolean().optional().default(true),
+  notes: z
+    .string()
+    .trim()
+    .max(500, "Dodatkowe uwagi mogą mieć maksymalnie 500 znaków.")
+    .optional()
+    .default(""),
+  currentDishName: z
+    .string({ required_error: "Brak nazwy bieżącej potrawy." })
+    .trim()
+    .min(1, "Nazwa bieżącej potrawy nie może być pusta.")
+    .max(120, "Nazwa bieżącej potrawy może mieć maksymalnie 120 znaków."),
+  otherDraftDishes: z
+    .array(
+      z.object({
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        slot: mealSlotSchema,
+        dishName: z.string().trim().min(1).max(120),
+      }),
+    )
+    .max(60)
+    .optional()
+    .default([]),
+  excludeTitles: z
+    .array(z.string().trim().min(1).max(120))
+    .max(50, "Przekroczono limit wykluczonych tytułów.")
+    .optional()
+    .default([]),
 });
 
 export const aiRecipeInstructionsOutputSchema = z.object({
@@ -379,6 +429,30 @@ export const aiWeeklyPlanOutputSchema = z.object({
       notes: z.string().nullable(),
     }),
   ),
+});
+
+export const aiSwapSlotNewDishSchema = z.object({
+  name: z.string(),
+  category: dishCategorySchema,
+  defaultServings: z.number(),
+  prepTimeMinutes: z.number(),
+  instructions: z.string(),
+  tags: z.array(z.string()),
+  ingredients: z.array(
+    z.object({
+      name: z.string(),
+      amount: z.number(),
+      unit: ingredientUnitSchema,
+      shoppingCategory: shoppingCategorySchema,
+    }),
+  ),
+});
+
+export const aiSwapSlotOutputSchema = z.object({
+  sourceType: z.enum(["FROM_DB", "AI_NEW"]),
+  dishId: z.string().nullable(),
+  newDish: aiSwapSlotNewDishSchema.nullable(),
+  notes: z.string().nullable(),
 });
 
 export const commitDraftEntrySchema = z.object({
@@ -504,3 +578,7 @@ export type IdeasRequestInput = z.infer<typeof ideasRequestSchema>;
 export type AiIdeasOutput = z.infer<typeof aiIdeasOutputSchema>;
 export type WeeklyPlanRequestInput = z.infer<typeof weeklyPlanRequestSchema>;
 export type AiWeeklyPlanOutput = z.infer<typeof aiWeeklyPlanOutputSchema>;
+export type SwapDraftSlotRequestInput = z.infer<
+  typeof swapDraftSlotRequestSchema
+>;
+export type AiSwapSlotOutput = z.infer<typeof aiSwapSlotOutputSchema>;

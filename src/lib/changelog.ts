@@ -14,6 +14,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: "1.4.0",
+    date: "2026-12-06",
+    title: "Większa różnorodność Auto-Planera AI i podmiana wariantów w Drafcie",
+    summary:
+      "Auto-Planer AI uwzględnia pełną historię ostatnich posiłków także w trybie nowości AI, pilnuje rotacji składników i pozwala losować inne propozycje przed zapisem.",
+    added: [
+      "Przycisk „Wylosuj inny wariant” w podglądzie Draftu (automatycznie wykluczający odrzucone propozycje z sesji).",
+      "Przycisk „Inna propozycja AI” dla pojedynczego slotu w Drafcie (POST /api/ai/meal-plan/swap-slot) z automatyczną aktualizacją dnia 2 przy daniach 2-dniowych.",
+    ],
+    improved: [
+      "Przekazywanie pełnej historii ostatnich i sąsiednich posiłków (recentMeals z bazy i wpisów własnych wraz z kluczowymi składnikami) we wszystkich trybach, także AI_ONLY.",
+      "Jawne reguły rotacji białek, baz węglowodanowych, stylów zup i kuchni w instrukcjach AI oraz adaptacyjne proporcje trybu „Miks” przy małej puli świeżych dań w bazie.",
+    ],
+  },
+  {
     version: "1.3.0",
     date: "2026-12-05",
     title: "Wersjonowanie, Changelog i stabilniejszy Generator Pomysłów AI",

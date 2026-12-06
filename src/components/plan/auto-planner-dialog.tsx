@@ -6,12 +6,16 @@ import {
   ArrowLeft,
   Check,
   Clock,
+  Loader2,
   Minus,
   Plus,
+  RefreshCw,
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { dedupeTitles } from "@/lib/ai/meal-plan-diversity";
 import {
+  addDays,
   formatPolishDayMonth,
   getPolishWeekdayName,
 } from "@/lib/date-utils";
@@ -172,6 +176,15 @@ export function AutoPlannerDialog({
   const [planSummary, setPlanSummary] = React.useState("");
   const [usedModel, setUsedModel] = React.useState<string | null>(null);
   const [draftEntries, setDraftEntries] = React.useState<DraftEntryDto[]>([]);
+  const [excludedVariantTitles, setExcludedVariantTitles] = React.useState<
+    string[]
+  >([]);
+  const [slotExcludedTitles, setSlotExcludedTitles] = React.useState<
+    Record<string, string[]>
+  >({});
+  const [swappingDraftKey, setSwappingDraftKey] = React.useState<string | null>(
+    null,
+  );
   const [saveNewDishesToLibrary, setSaveNewDishesToLibrary] = React.useState(true);
   const [expandNewDishInstructions, setExpandNewDishInstructions] =
     React.useState(false);
@@ -192,6 +205,8 @@ export function AutoPlannerDialog({
           draftKey: `${item.date}-${item.slot}-${idx}`,
         })),
       );
+      setSlotExcludedTitles({});
+      setSwappingDraftKey(null);
       setExpandNewDishInstructions(false);
       setStep("draft");
       setError(null);
@@ -208,6 +223,9 @@ export function AutoPlannerDialog({
     if (open && !isGenerating && !activeJobId && step === "config") {
       setStartDate(defaultStartDate);
       setExpandNewDishInstructions(false);
+      setExcludedVariantTitles([]);
+      setSlotExcludedTitles({});
+      setSwappingDraftKey(null);
     }
   }, [open, defaultStartDate, isGenerating, activeJobId, step]);
 
@@ -506,12 +524,21 @@ export function AutoPlannerDialog({
     });
   }
 
-  async function handleGenerateDraft(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function startMealPlanGeneration(
+    excludeTitles: string[],
+    resetHistory: boolean,
+  ) {
     setError(null);
 
     const parsedDays = Number.parseInt(daysCount, 10);
     const parsedServings = Number.parseInt(defaultServings, 10);
+
+    if (resetHistory) {
+      setExcludedVariantTitles([]);
+      setSlotExcludedTitles({});
+    } else {
+      setExcludedVariantTitles(excludeTitles);
+    }
 
     setIsGenerating(true);
     setJobStartedAtMs(Date.now());
@@ -534,6 +561,7 @@ export function AutoPlannerDialog({
           meatlessOrFishFriday: meatlessFriday,
           avoidLast14Days,
           notes: notes.trim(),
+          excludeTitles,
         }),
       });
 
@@ -567,6 +595,132 @@ export function AutoPlannerDialog({
       setIsGenerating(false);
       setJobStartedAtMs(null);
       onBackgroundStatusChangeRef.current?.(null);
+    }
+  }
+
+  async function handleGenerateDraft(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await startMealPlanGeneration([], true);
+  }
+
+  async function handleRegenerateVariant() {
+    if (isGenerating || isCommitting || swappingDraftKey !== null) {
+      return;
+    }
+    const nextExcluded = dedupeTitles(
+      [...excludedVariantTitles, ...draftEntries.map((item) => item.dishName)],
+      50,
+    );
+    await startMealPlanGeneration(nextExcluded, false);
+  }
+
+  async function handleSwapSlotWithAi(entry: DraftEntryDto) {
+    if (isGenerating || isCommitting || swappingDraftKey !== null) {
+      return;
+    }
+
+    setError(null);
+    setSwappingDraftKey(entry.draftKey);
+
+    const prevSlotExcluded = slotExcludedTitles[entry.draftKey] ?? [];
+    const combinedExcluded = dedupeTitles(
+      [...excludedVariantTitles, ...prevSlotExcluded, entry.dishName],
+      50,
+    );
+
+    const otherDraftDishes = draftEntries
+      .filter((item) => item.draftKey !== entry.draftKey)
+      .map((item) => ({
+        date: item.date,
+        slot: item.slot,
+        dishName: item.dishName,
+      }));
+
+    try {
+      const response = await fetch("/api/ai/meal-plan/swap-slot", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          date: entry.date,
+          slot: entry.slot,
+          servings: entry.servings,
+          source,
+          cuisine: cuisine.trim(),
+          diets,
+          meatlessOrFishFriday: meatlessFriday,
+          avoidLast14Days,
+          notes: notes.trim(),
+          currentDishName: entry.dishName,
+          otherDraftDishes,
+          excludeTitles: combinedExcluded,
+        }),
+      });
+
+      const data = (await response.json().catch(() => null)) as {
+        model?: string | null;
+        entry?: Omit<DraftEntryDto, "draftKey">;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !data?.entry) {
+        setError(
+          data?.error ??
+            "Nie udało się wylosować innej propozycji dla tego posiłku.",
+        );
+        return;
+      }
+
+      const swapped = data.entry;
+      const nextDayDate = addDays(entry.date, 1);
+      const oldNameLower = entry.dishName.trim().toLowerCase();
+      const shouldCascadeLeftover = !entry.isLeftover;
+
+      setSlotExcludedTitles((prev) => ({
+        ...prev,
+        [entry.draftKey]: dedupeTitles(
+          [...(prev[entry.draftKey] ?? []), entry.dishName],
+          30,
+        ),
+      }));
+
+      setDraftEntries((prev) =>
+        prev.map((item) => {
+          if (item.draftKey === entry.draftKey) {
+            return {
+              ...swapped,
+              draftKey: item.draftKey,
+              servings: item.servings,
+              isLeftover: false,
+            };
+          }
+          if (
+            shouldCascadeLeftover &&
+            item.date === nextDayDate &&
+            item.slot === entry.slot &&
+            item.isLeftover &&
+            item.dishName.trim().toLowerCase() === oldNameLower
+          ) {
+            return {
+              ...swapped,
+              draftKey: item.draftKey,
+              date: item.date,
+              servings: item.servings,
+              isLeftover: true,
+            };
+          }
+          return item;
+        }),
+      );
+
+      if (data.model) {
+        setUsedModel(data.model);
+      }
+    } catch {
+      setError(
+        "Błąd połączenia z serwerem podczas podmiany propozycji posiłku.",
+      );
+    } finally {
+      setSwappingDraftKey(null);
     }
   }
 
@@ -676,6 +830,9 @@ export function AutoPlannerDialog({
       }
 
       clearStoredJobId();
+      setExcludedVariantTitles([]);
+      setSlotExcludedTitles({});
+      setSwappingDraftKey(null);
       setExpandNewDishInstructions(false);
       setStep("config");
       onBackgroundStatusChangeRef.current?.(null);
@@ -987,12 +1144,21 @@ export function AutoPlannerDialog({
                           <p className="font-medium text-[var(--foreground)]">
                             {entry.dishName}
                           </p>
-                          {dishes.length > 0 ? (
-                            <div className="pt-1">
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {dishes.length > 0 ? (
                               <Select
                                 aria-label="Podmień na potrawę z bazy"
-                                className="h-8 text-xs"
-                                value={entry.sourceType === "FROM_DB" ? entry.dishId ?? "" : ""}
+                                className="h-8 min-w-[180px] flex-1 text-xs"
+                                disabled={
+                                  isGenerating ||
+                                  isCommitting ||
+                                  swappingDraftKey !== null
+                                }
+                                value={
+                                  entry.sourceType === "FROM_DB"
+                                    ? entry.dishId ?? ""
+                                    : ""
+                                }
                                 onChange={(event) => {
                                   if (event.target.value) {
                                     swapDraftDishWithLibrary(
@@ -1011,8 +1177,38 @@ export function AutoPlannerDialog({
                                   </option>
                                 ))}
                               </Select>
-                            </div>
-                          ) : null}
+                            ) : null}
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
+                              disabled={
+                                isGenerating ||
+                                isCommitting ||
+                                swappingDraftKey !== null
+                              }
+                              onClick={() => handleSwapSlotWithAi(entry)}
+                            >
+                              {swappingDraftKey === entry.draftKey ? (
+                                <>
+                                  <Loader2
+                                    className="h-3.5 w-3.5 animate-spin"
+                                    aria-hidden="true"
+                                  />
+                                  Losuję...
+                                </>
+                              ) : (
+                                <>
+                                  <RefreshCw
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                  Inna propozycja AI
+                                </>
+                              )}
+                            </Button>
+                          </div>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
@@ -1020,12 +1216,17 @@ export function AutoPlannerDialog({
                             <button
                               type="button"
                               aria-label="Zmniejsz liczbę porcji"
+                              disabled={
+                                isGenerating ||
+                                isCommitting ||
+                                swappingDraftKey !== null
+                              }
                               onClick={() =>
                                 updateDraftEntry(entry.draftKey, {
                                   servings: Math.max(1, entry.servings - 1),
                                 })
                               }
-                              className="cursor-pointer rounded p-0.5 hover:bg-[var(--secondary)]"
+                              className="cursor-pointer rounded p-0.5 hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
@@ -1035,12 +1236,17 @@ export function AutoPlannerDialog({
                             <button
                               type="button"
                               aria-label="Zwiększ liczbę porcji"
+                              disabled={
+                                isGenerating ||
+                                isCommitting ||
+                                swappingDraftKey !== null
+                              }
                               onClick={() =>
                                 updateDraftEntry(entry.draftKey, {
                                   servings: Math.min(30, entry.servings + 1),
                                 })
                               }
-                              className="cursor-pointer rounded p-0.5 hover:bg-[var(--secondary)]"
+                              className="cursor-pointer rounded p-0.5 hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
@@ -1051,6 +1257,11 @@ export function AutoPlannerDialog({
                             variant={entry.isLeftover ? "secondary" : "outline"}
                             size="sm"
                             className="h-8 px-2 text-xs"
+                            disabled={
+                              isGenerating ||
+                              isCommitting ||
+                              swappingDraftKey !== null
+                            }
                             onClick={() =>
                               updateDraftEntry(entry.draftKey, {
                                 isLeftover: !entry.isLeftover,
@@ -1066,6 +1277,11 @@ export function AutoPlannerDialog({
                             size="icon"
                             className="h-8 w-8"
                             aria-label="Usuń propozycję z planu"
+                            disabled={
+                              isGenerating ||
+                              isCommitting ||
+                              swappingDraftKey !== null
+                            }
                             onClick={() => removeDraftEntry(entry.draftKey)}
                           >
                             <Trash2
@@ -1089,6 +1305,7 @@ export function AutoPlannerDialog({
               </Label>
               <Switch
                 id="draft-save-library"
+                disabled={isGenerating || isCommitting || swappingDraftKey !== null}
                 checked={saveNewDishesToLibrary}
                 onCheckedChange={(checked) => {
                   setSaveNewDishesToLibrary(checked);
@@ -1112,7 +1329,12 @@ export function AutoPlannerDialog({
                 </div>
                 <Switch
                   id="draft-expand-instructions"
-                  disabled={!saveNewDishesToLibrary || isCommitting}
+                  disabled={
+                    !saveNewDishesToLibrary ||
+                    isCommitting ||
+                    isGenerating ||
+                    swappingDraftKey !== null
+                  }
                   checked={saveNewDishesToLibrary && expandNewDishInstructions}
                   onCheckedChange={setExpandNewDishInstructions}
                 />
@@ -1124,19 +1346,23 @@ export function AutoPlannerDialog({
               </Label>
               <Switch
                 id="draft-overwrite"
+                disabled={isGenerating || isCommitting || swappingDraftKey !== null}
                 checked={overwriteExistingSlots}
                 onCheckedChange={setOverwriteExistingSlots}
               />
             </div>
           </div>
 
-          <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-between">
+          <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-between">
             <Button
               type="button"
               variant="outline"
-              disabled={isCommitting}
+              disabled={isCommitting || isGenerating || swappingDraftKey !== null}
               onClick={() => {
                 clearStoredJobId();
+                setExcludedVariantTitles([]);
+                setSlotExcludedTitles({});
+                setSwappingDraftKey(null);
                 setStep("config");
                 setError(null);
                 onBackgroundStatusChangeRef.current?.(null);
@@ -1145,20 +1371,46 @@ export function AutoPlannerDialog({
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               Wróć do konfiguracji
             </Button>
-            <Button
-              type="button"
-              disabled={isCommitting || draftEntries.length === 0}
-              onClick={handleCommitDraft}
-            >
-              <Check className="h-4 w-4" aria-hidden="true" />
-              {isCommitting
-                ? saveNewDishesToLibrary &&
-                  expandNewDishInstructions &&
-                  uniqueNewAiDishesCount > 0
-                  ? "Rozwijanie przepisów AI i zapisywanie..."
-                  : "Zapisywanie planu..."
-                : "Zatwierdź i wpisz do kalendarza"}
-            </Button>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={
+                  isCommitting ||
+                  isGenerating ||
+                  swappingDraftKey !== null ||
+                  draftEntries.length === 0
+                }
+                onClick={handleRegenerateVariant}
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${isGenerating ? "animate-spin" : ""}`}
+                  aria-hidden="true"
+                />
+                {isGenerating
+                  ? `Losuję inny wariant (${elapsedSeconds} s)...`
+                  : "Wylosuj inny wariant"}
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  isCommitting ||
+                  isGenerating ||
+                  swappingDraftKey !== null ||
+                  draftEntries.length === 0
+                }
+                onClick={handleCommitDraft}
+              >
+                <Check className="h-4 w-4" aria-hidden="true" />
+                {isCommitting
+                  ? saveNewDishesToLibrary &&
+                    expandNewDishInstructions &&
+                    uniqueNewAiDishesCount > 0
+                    ? "Rozwijanie przepisów AI i zapisywanie..."
+                    : "Zapisywanie planu..."
+                  : "Zatwierdź i wpisz do kalendarza"}
+              </Button>
+            </div>
           </div>
         </div>
       )}

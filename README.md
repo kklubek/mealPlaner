@@ -19,7 +19,7 @@ Kompletna, bezpieczna i samohostowana aplikacja webowa (RWD + PWA) w języku pol
 - **Planer Posiłków (`/plan`):**
   - Widok 7-dniowy na desktopie i dzienny selektor tygodnia na telefonach.
   - Elastyczne sloty, szybka zmiana liczby porcji oraz kopiowanie posiłku na kolejny dzień (gotowanie na 2 dni z flagą `Dzień 2 (z wczoraj)`).
-  - **Automatyczny Planer Tygodniowy AI** z trybem podglądu **Draft** (oznaczenia `Z bazy` / `Nowość AI`, ręczna podmiana/usuwanie slotów, opcjonalny zapis nowości w bazie).
+  - **Automatyczny Planer Tygodniowy AI** z zadaniami w tle, pełnym kontekstem ostatnich posiłków i regułami różnorodności (rotacja białek, baz i smaków), adaptacyjnym trybem `Miks` oraz trybem podglądu **Draft** (oznaczenia `Z bazy` / `Nowość AI`, ręczna podmiana/usuwanie slotów, „Wylosuj inny wariant”, „Inna propozycja AI” dla pojedynczego slotu, opcjonalny zapis nowości w bazie i rozwijanie pełnych przepisów).
 - **Inteligentna Lista Zakupów (`/shopping`):**
   - Generowanie listy na 3 dni, 7 dni lub własny zakres dat z kalendarza (skalowanie porcji, pomijanie `Dzień 2`, sumowanie jednostek, konwersja `g` → `kg` i `ml` → `l`).
   - Grupowanie po działach sklepowych, ręczne dopisywanie produktów spoza planu oraz **„Tryb Sklepu”** z dużymi checkboxami dotykowymi i synchronizacją w tle dla całej Rodziny.
