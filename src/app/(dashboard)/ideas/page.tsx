@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireFamilySession } from "@/lib/auth";
+import { normalizeDietaryPreferences } from "@/lib/ai/meal-plan-protein";
 import { prisma } from "@/lib/prisma";
 import { IdeasClient } from "@/components/ideas/ideas-client";
 
@@ -13,9 +14,26 @@ export default async function IdeasPage() {
     redirect("/login");
   }
 
-  const familyDishCount = await prisma.dish.count({
-    where: { familyId: session.familyId },
-  });
+  const [familyDishCount, family] = await Promise.all([
+    prisma.dish.count({
+      where: { familyId: session.familyId },
+    }),
+    prisma.family.findUnique({
+      where: { id: session.familyId },
+      select: {
+        defaultDiets: true,
+        defaultServings: true,
+      },
+    }),
+  ]);
 
-  return <IdeasClient familyDishCount={familyDishCount} />;
+  const preferences = normalizeDietaryPreferences(family);
+
+  return (
+    <IdeasClient
+      familyDishCount={familyDishCount}
+      defaultDiets={preferences.defaultDiets}
+      defaultServings={preferences.defaultServings}
+    />
+  );
 }

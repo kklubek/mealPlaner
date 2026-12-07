@@ -1,6 +1,10 @@
 import { redirect } from "next/navigation";
 import { requireFamilySession } from "@/lib/auth";
 import {
+  classifyDishProteinType,
+  normalizeDietaryPreferences,
+} from "@/lib/ai/meal-plan-protein";
+import {
   addDays,
   formatUtcDate,
   getMondayOfWeek,
@@ -28,7 +32,18 @@ export default async function PlanPage() {
   const mondayStr = getMondayOfWeek(todayStr);
   const sundayStr = addDays(mondayStr, 6);
 
-  const [entries, dishes] = await Promise.all([
+  const [family, entries, dishes] = await Promise.all([
+    prisma.family.findUnique({
+      where: { id: session.familyId },
+      select: {
+        defaultDiets: true,
+        defaultServings: true,
+        defaultMeatPercent: true,
+        defaultMeatScope: true,
+        defaultFishPreference: true,
+        defaultMeatlessOrFishFriday: true,
+      },
+    }),
     prisma.mealPlanEntry.findMany({
       where: {
         familyId: session.familyId,
@@ -59,9 +74,18 @@ export default async function PlanPage() {
         category: true,
         defaultServings: true,
         prepTimeMinutes: true,
+        tags: true,
+        ingredients: {
+          select: {
+            name: true,
+            shoppingCategory: true,
+          },
+        },
       },
     }),
   ]);
+
+  const familyPreferences = normalizeDietaryPreferences(family);
 
   const initialEntries: MealPlanEntryDto[] = entries.map((entry) => ({
     id: entry.id,
@@ -75,7 +99,18 @@ export default async function PlanPage() {
     dish: entry.dish,
   }));
 
-  const dishOptions: DishOptionDto[] = dishes;
+  const dishOptions: DishOptionDto[] = dishes.map((dish) => ({
+    id: dish.id,
+    name: dish.name,
+    category: dish.category,
+    defaultServings: dish.defaultServings,
+    prepTimeMinutes: dish.prepTimeMinutes,
+    proteinType: classifyDishProteinType({
+      name: dish.name,
+      tags: dish.tags,
+      ingredients: dish.ingredients,
+    }),
+  }));
 
   return (
     <PlanClient
@@ -83,6 +118,7 @@ export default async function PlanPage() {
       todayStr={todayStr}
       initialEntries={initialEntries}
       dishes={dishOptions}
+      familyPreferences={familyPreferences}
     />
   );
 }

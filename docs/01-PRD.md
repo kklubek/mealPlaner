@@ -18,8 +18,8 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
 
 | Rola | Opis | Uprawnienia |
 | --- | --- | --- |
-| `OWNER` | Założyciel Rodziny (automatycznie przypisywana przy utworzeniu nowej Rodziny) | Pełny CRUD potraw, kalendarza, list zakupów i generatorów AI; dodatkowo zarządzanie Rodziną (zmiana nazwy, rotacja kodu zaproszenia `inviteCode`, przegląd/usuwanie członków, konfiguracja ustawień AI i test połączenia z OpenAI). |
-| `MEMBER` | Członek Rodziny (dołącza za pomocą kodu zaproszenia) | Pełny CRUD potraw, kalendarza, list zakupów, generatorów i auto-planera AI; podgląd członków Rodziny oraz podgląd aktualnie wybranego modelu AI (bez możliwości modyfikacji ustawień AI i rotacji kodu zaproszenia). Możliwość opuszczenia Rodziny. |
+| `OWNER` | Założyciel Rodziny (automatycznie przypisywana przy utworzeniu nowej Rodziny) | Pełny CRUD potraw, kalendarza, list zakupów i generatorów AI; przeglądanie i edycja domyślnych preferencji żywieniowych Rodziny; dodatkowo zarządzanie Rodziną (zmiana nazwy, rotacja kodu zaproszenia `inviteCode`, przegląd/usuwanie członków, konfiguracja ustawień AI i test połączenia z OpenAI). |
+| `MEMBER` | Członek Rodziny (dołącza za pomocą kodu zaproszenia) | Pełny CRUD potraw, kalendarza, list zakupów, generatorów i auto-planera AI; przeglądanie i edycja wspólnych domyślnych preferencji żywieniowych Rodziny; podgląd członków Rodziny oraz podgląd aktualnie wybranego modelu AI (bez możliwości modyfikacji ustawień AI i rotacji kodu zaproszenia). Możliwość opuszczenia Rodziny. |
 
 > [!NOTE]
 > Użytkownik po rejestracji nie należy jeszcze do żadnej Rodziny (`familyId = null`), dopóki podczas kroku onboardingowego nie utworzy nowej Rodziny albo nie dołączy do istniejącej przy użyciu kodu zaproszenia.
@@ -35,6 +35,7 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
 - **US-A2:** Jako zalogowany użytkownik bez rodziny chcę utworzyć nową Rodzinę (otrzymując losowy kod zaproszenia) lub dołączyć do istniejącej Rodziny wpisując kod zaproszenia.
 - **US-A3:** Jako `OWNER` Rodziny chcę skopiować kod zaproszenia dla bliskich oraz zrotować go w dowolnym momencie, aby unieważnić stary kod.
 - **US-A4:** Jako `OWNER` Rodziny chcę pobrać listę aktualnie dostępnych modeli tekstowych z OpenAI, wybrać model (lub podać własne ID modelu) oraz przetestować połączenie z AI, aby nie być przywiązanym do modelu wpisanego na sztywno.
+- **US-A5:** Jako członek Rodziny chcę zapisać domyślne preferencje żywieniowe Rodziny (domyślne diety, domyślną liczbę porcji, domyślny udział mięsa i zakres jego stosowania, preferencję ryb oraz piątek bezmięsny/rybny), aby Auto-Planer AI i Generator Pomysłów AI otwierały się już dopasowane do stylu jedzenia naszego domu.
 
 #### Szczegółowe wymagania
 1. **Rejestracja i logowanie (tryb „Wiele rodzin na zaproszenie serwera”):**
@@ -54,6 +55,10 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
    - Przycisk **„Pobierz dostępne modele z OpenAI”** wywołuje `openai.models.list()` na backendzie, odfiltrowuje modele nietekstowe/specjalistyczne (`embedding`, `whisper`, `tts`, `dall-e`, `moderation`, `audio`, `realtime`, `transcribe`, `sora`, `babbage`, `davinci`) i sortuje wyniki malejąco po polu `created` (najnowsze na górze).
    - Lista wyboru pobranych modeli + pole tekstowe **„Własne ID modelu”** (gdy niepuste, nadpisuje wybór z listy przy zapisie).
    - Przycisk **„Testuj połączenie z AI”**, wykonujący krótkie testowe zapytanie do Responses API na aktualnie zapisanym/wskazanym modelu i zwracający czytelny status (sukces z nazwą modelu lub bezpieczny komunikat błędu po polsku).
+4. **Sekcja „Preferencje żywieniowe Rodziny” w zakładce `Rodzina`:**
+   - Dostępna do przeglądania i edycji dla wszystkich członków Rodziny (`OWNER` i `MEMBER`).
+   - Pozwala zapisać wspólne ustawienia domyślne Rodziny: `defaultDiets` (domyślne diety), `defaultServings` (domyślna liczba porcji), `defaultMeatPercent` (domyślny udział mięsa `0%–100%`), `defaultMeatScope` (zakres: obiady vs wszystkie posiłki), `defaultFishPreference` (preferencja ryb) oraz `defaultMeatlessOrFishFriday` (piątek bezmięsny/rybny).
+   - Zapisane ustawienia stanowią wartości początkowe przy otwieraniu Auto-Planera AI oraz filtra diet w Generatorze Pomysłów AI (z zachowaniem możliwości jednorazowej zmiany na potrzeby pojedynczego generowania).
 
 ---
 
@@ -108,7 +113,7 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
 1. **Dwa przełączane tryby formularza i filtry:**
    - **Tryb 1 (`INGREDIENTS`) – „Mam składniki / na co mam ochotę”:**
      - Kuchnia (opcjonalnie, np. Polska, Włoska, Azjatycka, Śródziemnomorska, Meksykańska, Dowolna lub własna).
-     - Dieta / ograniczenia: `Standardowa`, `Wegetariańska`, `Wegańska`, `Bez glutenu`, `Bez laktozy`, `Keto`, `Niskokaloryczna`, `Przyjazna dzieciom` (możliwość wyboru jednej lub kilku).
+     - Dieta / ograniczenia: `Standardowa`, `Wegetariańska`, `Wegańska`, `Bez glutenu`, `Bez laktozy`, `Keto`, `Niskokaloryczna`, `Przyjazna dzieciom` (możliwość wyboru jednej lub kilku; filtr wstępnie wypełniany domyślnymi dietami zapisanymi w preferencjach Rodziny, z możliwością swobodnej zmiany dla bieżącego wyszukiwania).
      - Typ posiłku (mapowany na kategorie potraw: Śniadanie, Zupa, Drugie danie, Obiad jednodaniowy, Kolacja, Przekąska/Deser lub Dowolny).
      - Maksymalny czas przygotowania (np. 15, 30, 45, 60, 90+ minut).
      - Pole tekstowe: **„Składniki w lodówce / na co mam ochotę”**.
@@ -154,6 +159,7 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
 
 #### Szczegółowe wymagania – D2. Automatyczny Planer Tygodniowy AI
 1. **Konfigurator („Zaplanuj automatycznie z AI”):**
+   - Formularz wstępnie wypełnia domyślne ustawienia z profilu preferencji Rodziny (`defaultServings`, `diets`, udział mięsa, zakres udziału mięsa, preferencję ryb oraz piątek bezmięsny/rybny), z możliwością ich jednorazowej zmiany dla bieżącego planu.
    - Zakres dat: data początkowa (domyślnie pierwszy dzień od dzisiaj lub początku oglądanego przyszłego tygodnia, w którym nie ma zaplanowanego żadnego z wybranych typów posiłków, przeliczana dynamicznie przy zmianie slotów do czasu ręcznej edycji) + liczba dni (domyślnie 7 dni, zakres 1–14 dni).
    - Wybór slotów do zaplanowania (checkboxy: `Śniadanie`, `Zupa`, `Obiad / Drugie danie`, `Kolacja`, `Przekąska` – domyślnie zaznaczone np. `Zupa` i `Obiad / Drugie danie` lub wybrane przez użytkownika).
    - Źródło potraw:
@@ -161,6 +167,11 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
      - `Miks (~70% baza + 30% nowości AI)` (`MIXED`, domyślne).
      - `Tylko nowości AI` (`AI_ONLY`).
    - Filtry kuchni i diety (jak w generatorze).
+   - Sekcja **„Udział mięsa i ryb w planie”**:
+     - Szybkie presety udziału mięsa (`0%` Bez mięsa, `30%` Sporadycznie, `50%` Pół na pół, `75%` Głównie mięsne, `100%` Codziennie mięso) oraz suwak `0%–100%` (krok co `5%`) z żywym podglądem przeliczonym na konkretną liczbę dni/posiłków w bieżącym zakresie.
+     - Przełącznik zakresu (`meatScope`): **„Dotyczy obiadów”** (`MAIN_ONLY`, domyślnie — gdy slot `MAIN` nie jest wybrany, stosuje się do wszystkich wybranych slotów) vs **„Wszystkich posiłków”** (`ALL_SLOTS`).
+     - Wybór preferencji ryb (`fishPreference`): **„Bez ryb”** (`NONE`), **„1–2× w tygodniu”** (`OCCASIONAL`), **„Dowolnie”** (`ANY`).
+     - Automatyczne utrzymanie spójności: przy zaznaczeniu diety `Wegetariańska` lub `Wegańska` udział mięsa jest automatycznie ustawiany i blokowany na `0%`, preferencja ryb na `Bez ryb`, a opcja `Piątek bezmięsny / rybny` zostaje ukryta/wyłączona. Przy `100%` mięsa i włączonym piątku bezmięsnym/rybnym piątek jest jawnym wyjątkiem widocznym w podglądzie.
    - Reguły planowania (przełączniki):
      - *Gotowanie zup i dań jednogarnkowych na 2 dni* (AI planuje tę samą zupę/danie jednogarnkowe na 2 kolejne dni z ustawieniem `isLeftover: true` drugiego dnia).
      - *Piątek bezmięsny / rybny*.
@@ -168,16 +179,18 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
    - Pole tekstowe: **„Dodatkowe uwagi”** (np. „w środę mamy gości – zrób 6 porcji”, „w sobotę coś szybkiego”).
 2. **Przepływ backendowy:**
    - Zadanie generowania planu działa **asynchronicznie w tle po stronie serwera** jako zapisane w bazie zlecenie powiązane z Rodziną (`AiMealPlanJob` w PostgreSQL). Klient otrzymuje identyfikator zadania (`jobId`), okresowo odpytuje serwer o status (polling) i automatycznie odzyskuje postęp lub gotowy wynik po odblokowaniu ekranu telefonu (np. na iOS) czy powrocie do karty/aplikacji PWA, co chroni także przed przerwaniem połączenia po stronie proxy (np. limitem 100 s Cloudflare) i utratą wygenerowanych danych.
+   - Deterministyczny kalkulator `computeProteinGuidance()` przelicza udział mięsa, zakres (`MAIN_ONLY` vs `ALL_SLOTS`), preferencję ryb, wybrane diety oraz regułę piątku na konkretne cele liczbowe (`targetMeatCount`, `targetFishCount`, `targetVegetarianCount`) przekazywane do AI w polu `input`.
+   - Backend automatycznie klasyfikuje potrawy z bazy Rodziny (`MEAT` / `FISH` / `VEGETARIAN`) na podstawie składników (`shoppingCategory === "MEAT_FISH"` i słownika mięs/ryb), nazwy oraz tagów (bez konieczności ręcznego tagowania starych przepisów), przekazując tę klasyfikację w `familyDishes`.
    - Backend pobiera kompaktową listę potraw Rodziny (`id`, `name`, `category`, `tags`, `defaultServings`, `prepTimeMinutes`, `keyIngredients`, `lastUsedDate`) oraz pełną historię ostatnich i sąsiednich posiłków (`recentMeals` z ostatnich 14 dni oraz sąsiednich dni wokół zakresu planu, obejmującą zarówno potrawy z bazy `Dish`, jak i wpisy własne `customTitle`, wraz z tagami i kluczowymi składnikami) **niezależnie od wybranego trybu źródła** (w tym `AI_ONLY`).
-   - Backend stosuje jawne reguły różnorodności (unikanie bliskich wariantów niedawnych dań, rotacja głównych źródeł białka i baz węglowodanowych między dniami, zróżnicowanie zup/technik oraz profili smakowych) oraz adaptacyjnie dobiera proporcje bazy i nowości AI w trybie `MIXED`, gdy liczba nieużywanych ostatnio potraw w bazie jest niewielka.
-   - Wysyła ustrukturyzowane zapytanie do Responses API (Structured Output z `zod`). Schemat odpowiedzi AI deduplikuje nowe potrawy w tablicy `newDishes` (powiązanej przez klucz referencyjny `newDishKey` we wpisach `entries`, dzięki czemu dania planowane na 2 dni nie powielają składników i opisu), dynamicznie skaluje limit tokenów wyjściowych oraz wymaga wielokrokowego opisu przygotowania spójnego ze składnikami.
+   - Backend stosuje jawne reguły różnorodności (unikanie bliskich wariantów niedawnych dań, rotacja głównych źródeł białka i baz węglowodanowych między dniami, zróżnicowanie zup/technik oraz profili smakowych), warunkowe reguły rotacji białek dopasowane do zadanego bilansu (przy wysokim udziale mięsa rotacja rodzajów mięsa bez narzucania tofu/strączków; przy `0%` rotacja białek roślinnych/nabiału/jaj bez mięsnych wywarów; przy miksie równomierne rozłożenie dni mięsnych i bezmięsnych) oraz adaptacyjnie dobiera proporcje bazy i nowości AI w trybie `MIXED`, gdy liczba nieużywanych ostatnio potraw w bazie jest niewielka.
+   - Wysyła ustrukturyzowane zapytanie do Responses API (Structured Output z `zod`). Schemat odpowiedzi AI deduplikuje nowe potrawy w tablicy `newDishes` (powiązanej przez klucz referencyjny `newDishKey` we wpisach `entries`, dzięki czemu dania planowane na 2 dni nie powielają składników i opisu), przypisuje kategorię białka `proteinType`, dynamicznie skaluje limit tokenów wyjściowych oraz wymaga wielokrokowego opisu przygotowania spójnego ze składnikami.
    - Dla pozycji wskazanych jako `FROM_DB` backend weryfikuje w bazie, czy `dishId` faktycznie należy do `session.familyId` (ochrona przed halucynacją ID lub IDOR).
 3. **Okno podglądu (Draft):**
-   - Wyświetla proponowany plan dzień po dniu.
-   - Każdy slot ma wyraźną odznakę: **`Z bazy`** lub **`Nowość AI`**.
+   - Wyświetla pasek podsumowania bilansu wygenerowanego planu (`Mięsne · Rybne · Bezmięsne`) oraz proponowany plan dzień po dniu.
+   - Każdy slot ma wyraźną odznakę: **`Z bazy`** lub **`Nowość AI`** oraz czytelne oznaczenie typu białka (`Mięsne` / `Rybne` / `Bezmięsne`).
    - Użytkownik przed zatwierdzeniem może:
      - podmienić potrawę w dowolnym slocie na inną z domowej bazy,
-     - kliknąć **„Inna propozycja AI”** przy pojedynczym slocie, aby wygenerować nową alternatywę AI (`POST /api/ai/meal-plan/swap-slot`) z uwzględnieniem reszty Draftu, historii posiłków i pominięciem odrzuconych dań (oraz automatyczną aktualizacją dnia 2 przy daniach 2-dniowych),
+     - kliknąć **„Inna propozycja AI”** przy pojedynczym slocie (z opcjonalnym wskazaniem oczekiwanego typu nowej propozycji: dowolne / mięsne / rybne / bezmięsne), aby wygenerować nową alternatywę AI (`POST /api/ai/meal-plan/swap-slot`) z uwzględnieniem reszty Draftu, historii posiłków i pominięciem odrzuconych dań (oraz automatyczną aktualizacją dnia 2 przy daniach 2-dniowych),
      - kliknąć **„Wylosuj inny wariant”**, aby wygenerować nowy szkic całego planu z automatycznym wykluczeniem (`excludeTitles`) tytułów z dotychczasowych wariantów w tej sesji,
      - usunąć propozycję z wybranego slotu,
      - zmienić liczbę porcji lub oznaczenie „Dzień 2 (z wczoraj)”,
@@ -241,6 +254,7 @@ Aplikacja używa wspólnego layoutu z adaptacyjną nawigacją po zalogowaniu i d
    - Panel generowania nowej listy (3 dni / 7 dni / własny zakres), przełącznik listy aktywnej, formularz szybkiego dodania produktu ręcznie, przycisk „Tryb Sklepu” oraz pogrupowane sekcje działów z dużymi checkboxami.
 7. **`/family` (Rodzina i Ustawienia AI):**
    - Sekcja informacyjna Rodziny (nazwa, kod zaproszenia z kopiowaniem i rotacją dla `OWNER`, lista członków).
+   - Sekcja **„Preferencje żywieniowe Rodziny”** (domyślne diety, porcje, udział mięsa i zakres jego stosowania, preferencja ryb oraz piątek bezmięsny/rybny — dostępna dla członków Rodziny).
    - Sekcja **„Ustawienia AI”** (pobranie listy modeli z OpenAI, wybór z listy lub własne ID modelu, test połączenia z AI).
    - Przycisk wylogowania, informacje o koncie zalogowanego użytkownika oraz sekcja „O aplikacji” z numerem wersji i linkiem do `/changelog`.
 8. **`/changelog` (Historia zmian i wersjonowanie):**

@@ -2,6 +2,16 @@
 
 Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
 
+## [1.6.0] - 2026-12-07
+
+### Nowości
+- **Sterowanie udziałem mięsa i ryb w Auto-Planerze AI:** W konfiguratorze planu tygodniowego dodano szybkie presety udziału mięsa (`0%` Bez mięsa, `30%` Sporadycznie, `50%` Pół na pół, `75%` Głównie mięsne, `100%` Codziennie mięso), suwak `0%–100%` (co `5%`) z żywym podglądem przeliczonym na dni/posiłki, przełącznik zakresu (**„Dotyczy obiadów”** domyślnie vs **„Wszystkich posiłków”**) oraz wybór preferencji ryb (**„Bez ryb”**, **„1–2× w tyg.”**, **„Dowolnie”**).
+- **Domyślne preferencje żywieniowe Rodziny (`/family` + `PATCH /api/family/preferences`):** W zakładce `Rodzina` dodano wspólną dla wszystkich domowników kartę **„Preferencje żywieniowe Rodziny”** (domyślne diety, porcje, udział mięsa, zakres, preferencja ryb i reguła piątkowa), która automatycznie wypełnia Auto-Planer AI oraz filtr diet w Generatorze Pomysłów AI.
+- **Deterministyczny bilans białek, klasyfikacja potraw i podmiana ukierunkowana (`src/lib/ai/meal-plan-protein.ts`):** Automatyczna klasyfikacja potraw w bazie Rodziny (`Mięsne` / `Rybne` / `Bezmięsne`), kalkulator celów `computeProteinGuidance()`, pasek bilansu w podglądzie Draftu oraz możliwość wyboru oczekiwanego typu białka (`Dowolne` / `Mięsne` / `Rybne` / `Bezmięsne`) przy akcji **„Inna propozycja AI”** (`POST /api/ai/meal-plan/swap-slot`).
+
+### Ulepszenia
+- **Warunkowe reguły rotacji białek i spójność diet:** Przy wysokim udziale mięsa (80–100%) AI rotuje rodzaje mięsa bez narzucania dań roślinnych, przy `0%` lub diecie wegetariańskiej/wegańskiej blokuje ryby, mięso i wywary mięsne oraz ukrywa regułę piątku rybnego, a przy planach mieszanych równomiernie rozkłada dni mięsne i bezmięsne.
+
 ## [1.5.3] - 2026-12-06
 
 ### Poprawki

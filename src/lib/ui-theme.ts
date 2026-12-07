@@ -3,6 +3,7 @@ import type {
   MealSlot,
   ShoppingCategory,
 } from "@prisma/client";
+import type { ProteinType } from "@/lib/ai/meal-plan-protein";
 import {
   Beef,
   Carrot,
@@ -171,6 +172,12 @@ export const SHOPPING_CATEGORY_THEME: Record<
     iconWrapClass: "bg-stone-100 text-stone-600 ring-1 ring-stone-200/80",
     headerTintClass: "border-b border-stone-200/60 bg-stone-50/50",
   },
+};
+
+export const PROTEIN_TYPE_BADGE_CLASS: Record<ProteinType, string> = {
+  MEAT: "border-rose-200/80 bg-rose-50 text-rose-800",
+  FISH: "border-sky-200/80 bg-sky-50 text-sky-800",
+  VEGETARIAN: "border-emerald-200/80 bg-emerald-50 text-emerald-800",
 };
 
 export function getUserInitials(name: string): string {

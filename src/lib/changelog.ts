@@ -14,6 +14,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: "1.6.0",
+    date: "2026-12-07",
+    title: "Udział mięsa i ryb w Auto-Planerze AI oraz preferencje żywieniowe Rodziny",
+    summary:
+      "Planer uwzględnia teraz zarówno rodziny mięsożerne, jak i wegetariańskie czy fleksitariańskie dzięki suwakowi udziału mięsa, wyborowi ryb i zapisywanym preferencjom Rodziny.",
+    added: [
+      "Presety i suwak udziału mięsa (0%–100%) z żywym podglądem na dni/posiłki, przełącznik zakresu („Dotyczy obiadów” vs „Wszystkich posiłków”) oraz preferencja ryb („Bez ryb”, „1–2× w tyg.”, „Dowolnie”) w Auto-Planerze AI.",
+      "Karta „Preferencje żywieniowe Rodziny” w zakładce Rodzina (PATCH /api/family/preferences) wstępnie wypełniająca Auto-Planer AI i filtr diet w Generatorze Pomysłów AI.",
+      "Deterministyczny kalkulator celów białkowych (computeProteinGuidance), automatyczna klasyfikacja potraw z bazy (Mięsne / Rybne / Bezmięsne), pasek bilansu w podglądzie Draftu oraz wybór oczekiwanego typu potrawy przy akcji „Inna propozycja AI”.",
+    ],
+    improved: [
+      "Warunkowe reguły rotacji białek w Auto-Planerze AI dopasowane do wybranego udziału mięsa oraz automatyczna blokada spójności przy diecie wegetariańskiej lub wegańskiej.",
+    ],
+  },
+  {
     version: "1.5.3",
     date: "2026-12-06",
     title: "Naprawa limitu długości w Generatorze Pomysłów i pozostałych funkcjach AI",

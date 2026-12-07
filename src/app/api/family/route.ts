@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { normalizeDietaryPreferences } from "@/lib/ai/meal-plan-protein";
 import { prisma } from "@/lib/prisma";
 import { AuthError, requireFamilySession, requireOwnerSession } from "@/lib/auth";
 import { getDefaultOpenAiModel } from "@/lib/env";
@@ -41,6 +42,12 @@ export async function GET(): Promise<NextResponse> {
         name: true,
         inviteCode: true,
         aiModel: true,
+        defaultDiets: true,
+        defaultServings: true,
+        defaultMeatPercent: true,
+        defaultMeatScope: true,
+        defaultFishPreference: true,
+        defaultMeatlessOrFishFriday: true,
         createdAt: true,
         members: {
           orderBy: { createdAt: "asc" },
@@ -61,6 +68,7 @@ export async function GET(): Promise<NextResponse> {
 
     const defaultAiModel = getDefaultOpenAiModel();
     const effectiveAiModel = family.aiModel || defaultAiModel || null;
+    const preferences = normalizeDietaryPreferences(family);
 
     return NextResponse.json({
       family: {
@@ -70,6 +78,7 @@ export async function GET(): Promise<NextResponse> {
         aiModel: family.aiModel,
         defaultAiModel,
         effectiveAiModel,
+        preferences,
         createdAt: family.createdAt,
         members: family.members,
       },

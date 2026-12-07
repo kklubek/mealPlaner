@@ -5,6 +5,12 @@ import type {
   MealSlot,
   ShoppingCategory,
 } from "@prisma/client";
+import type {
+  DesiredProteinType,
+  FishPreference,
+  MeatScope,
+  ProteinType,
+} from "@/lib/ai/meal-plan-protein";
 
 export const FAMILY_ROLE_LABELS: Record<FamilyRole, string> = {
   OWNER: "Właściciel",
@@ -96,3 +102,44 @@ export const COOKING_METHOD_OPTIONS = [
   { value: "AIRFRYER", label: "Airfryer" },
   { value: "GRILL", label: "Grill" },
 ] as const;
+
+export const MEAT_PERCENT_PRESETS = [
+  { value: 0, label: "Bez mięsa" },
+  { value: 30, label: "Sporadycznie" },
+  { value: 50, label: "Pół na pół" },
+  { value: 75, label: "Głównie mięsne" },
+  { value: 100, label: "Codziennie mięso" },
+] as const;
+
+export const MEAT_SCOPE_OPTIONS: ReadonlyArray<{
+  value: MeatScope;
+  label: string;
+}> = [
+  { value: "MAIN_ONLY", label: "Dotyczy obiadów" },
+  { value: "ALL_SLOTS", label: "Wszystkich posiłków" },
+];
+
+export const FISH_PREFERENCE_OPTIONS: ReadonlyArray<{
+  value: FishPreference;
+  label: string;
+}> = [
+  { value: "NONE", label: "Bez ryb" },
+  { value: "OCCASIONAL", label: "1–2× w tyg." },
+  { value: "ANY", label: "Dowolnie" },
+];
+
+export const PROTEIN_TYPE_LABELS: Record<ProteinType, string> = {
+  MEAT: "Mięsne",
+  FISH: "Rybne",
+  VEGETARIAN: "Bezmięsne",
+};
+
+export const DESIRED_PROTEIN_OPTIONS: ReadonlyArray<{
+  value: DesiredProteinType;
+  label: string;
+}> = [
+  { value: "ANY", label: "Dowolne" },
+  { value: "MEAT", label: "Mięsne" },
+  { value: "FISH", label: "Rybne" },
+  { value: "VEGETARIAN", label: "Bezmięsne" },
+];

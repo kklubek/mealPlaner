@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireFamilySession } from "@/lib/auth";
+import { normalizeDietaryPreferences } from "@/lib/ai/meal-plan-protein";
 import { getDefaultOpenAiModel } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
 import {
@@ -24,6 +25,12 @@ export default async function FamilyPage() {
       name: true,
       inviteCode: true,
       aiModel: true,
+      defaultDiets: true,
+      defaultServings: true,
+      defaultMeatPercent: true,
+      defaultMeatScope: true,
+      defaultFishPreference: true,
+      defaultMeatlessOrFishFriday: true,
       members: {
         orderBy: { createdAt: "asc" },
         select: {
@@ -50,6 +57,7 @@ export default async function FamilyPage() {
       aiModel: family.aiModel,
       defaultAiModel,
       effectiveAiModel: family.aiModel || defaultAiModel || null,
+      preferences: normalizeDietaryPreferences(family),
       members: family.members.map((member) => ({
         id: member.id,
         name: member.name,

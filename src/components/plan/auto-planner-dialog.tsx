@@ -15,8 +15,19 @@ import {
 } from "lucide-react";
 import { dedupeTitles } from "@/lib/ai/meal-plan-diversity";
 import {
+  computeProteinGuidance,
+  formatProteinPreviewSummary,
+  isVegetarianOrVeganDiets,
+  summarizeDraftProteinBalance,
+  type DesiredProteinType,
+  type FamilyDietaryPreferences,
+  type FishPreference,
+  type MeatScope,
+} from "@/lib/ai/meal-plan-protein";
+import {
   addDays,
   formatPolishDayMonth,
+  getDateRangeList,
   getPolishWeekdayName,
   getTodayDateString,
 } from "@/lib/date-utils";
@@ -26,11 +37,16 @@ import {
   type ScheduledMealSlot,
 } from "@/lib/meal-plan-schedule";
 import {
+  DESIRED_PROTEIN_OPTIONS,
   DIET_OPTIONS,
+  FISH_PREFERENCE_OPTIONS,
   MEAL_SLOT_LABELS,
   MEAL_SLOT_ORDER,
+  MEAT_PERCENT_PRESETS,
+  MEAT_SCOPE_OPTIONS,
+  PROTEIN_TYPE_LABELS,
 } from "@/lib/labels";
-import { MEAL_SLOT_THEME } from "@/lib/ui-theme";
+import { MEAL_SLOT_THEME, PROTEIN_TYPE_BADGE_CLASS } from "@/lib/ui-theme";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,6 +73,7 @@ interface AutoPlannerDialogProps {
   todayStr: string;
   currentEntries: ReadonlyArray<ScheduledMealSlot>;
   dishes: DishOptionDto[];
+  familyPreferences: FamilyDietaryPreferences;
   onCommitted: (summaryMessage: string) => void;
   onBackgroundStatusChange?: (status: AutoPlanBackgroundStatus) => void;
 }
@@ -155,6 +172,7 @@ export function AutoPlannerDialog({
   todayStr,
   currentEntries,
   dishes,
+  familyPreferences,
   onCommitted,
   onBackgroundStatusChange,
 }: AutoPlannerDialogProps) {
@@ -184,11 +202,26 @@ export function AutoPlannerDialog({
   const [source, setSource] = React.useState<PlanSourceMode>(
     dishes.length > 0 ? "MIXED" : "AI_ONLY",
   );
-  const [defaultServings, setDefaultServings] = React.useState("4");
+  const [defaultServings, setDefaultServings] = React.useState(
+    String(familyPreferences.defaultServings),
+  );
   const [cuisine, setCuisine] = React.useState("");
-  const [diets, setDiets] = React.useState<string[]>(["STANDARD"]);
+  const [diets, setDiets] = React.useState<string[]>(
+    familyPreferences.defaultDiets,
+  );
+  const [meatPercent, setMeatPercent] = React.useState(
+    familyPreferences.defaultMeatPercent,
+  );
+  const [meatScope, setMeatScope] = React.useState<MeatScope>(
+    familyPreferences.defaultMeatScope,
+  );
+  const [fishPreference, setFishPreference] = React.useState<FishPreference>(
+    familyPreferences.defaultFishPreference,
+  );
   const [cookTwoDays, setCookTwoDays] = React.useState(true);
-  const [meatlessFriday, setMeatlessFriday] = React.useState(false);
+  const [meatlessFriday, setMeatlessFriday] = React.useState(
+    familyPreferences.defaultMeatlessOrFishFriday,
+  );
   const [avoidLast14Days, setAvoidLast14Days] = React.useState(true);
   const [notes, setNotes] = React.useState("");
 
@@ -208,6 +241,9 @@ export function AutoPlannerDialog({
   >([]);
   const [slotExcludedTitles, setSlotExcludedTitles] = React.useState<
     Record<string, string[]>
+  >({});
+  const [slotDesiredProtein, setSlotDesiredProtein] = React.useState<
+    Record<string, DesiredProteinType>
   >({});
   const [swappingDraftKey, setSwappingDraftKey] = React.useState<string | null>(
     null,
@@ -238,6 +274,7 @@ export function AutoPlannerDialog({
         })),
       );
       setSlotExcludedTitles({});
+      setSlotDesiredProtein({});
       setSwappingDraftKey(null);
       setExpandNewDishInstructions(false);
       setStep("draft");
@@ -271,6 +308,7 @@ export function AutoPlannerDialog({
     setExpandNewDishInstructions(false);
     setExcludedVariantTitles([]);
     setSlotExcludedTitles({});
+    setSlotDesiredProtein({});
     setSwappingDraftKey(null);
 
     let cancelled = false;
@@ -640,13 +678,51 @@ export function AutoPlannerDialog({
         return ["STANDARD"];
       }
       const withoutStandard = prev.filter((item) => item !== "STANDARD");
-      if (withoutStandard.includes(value)) {
-        const next = withoutStandard.filter((item) => item !== value);
-        return next.length === 0 ? ["STANDARD"] : next;
+      const next = withoutStandard.includes(value)
+        ? withoutStandard.filter((item) => item !== value)
+        : [...withoutStandard, value];
+      const finalDiets = next.length === 0 ? ["STANDARD"] : next;
+      if (isVegetarianOrVeganDiets(finalDiets)) {
+        setMeatPercent(0);
+        setFishPreference("NONE");
+        setMeatlessFriday(false);
       }
-      return [...withoutStandard, value];
+      return finalDiets;
     });
   }
+
+  const isStrictVege = isVegetarianOrVeganDiets(diets);
+
+  const proteinPreviewSummary = React.useMemo(() => {
+    const parsedDays = Number.parseInt(daysCount, 10);
+    const clampedDays = Number.isFinite(parsedDays)
+      ? Math.min(14, Math.max(1, parsedDays))
+      : 7;
+    const safeStart = /^\d{4}-\d{2}-\d{2}$/.test(startDate)
+      ? startDate
+      : todayStr;
+    const targetDates = getDateRangeList(safeStart, clampedDays);
+    const guidance = computeProteinGuidance({
+      targetDates,
+      slots: selectedSlots,
+      meatPercent,
+      meatScope,
+      fishPreference,
+      diets,
+      meatlessOrFishFriday: meatlessFriday,
+    });
+    return formatProteinPreviewSummary(guidance);
+  }, [
+    daysCount,
+    startDate,
+    todayStr,
+    selectedSlots,
+    meatPercent,
+    meatScope,
+    fishPreference,
+    diets,
+    meatlessFriday,
+  ]);
 
   async function startMealPlanGeneration(
     excludeTitles: string[],
@@ -681,8 +757,11 @@ export function AutoPlannerDialog({
           defaultServings: Number.isFinite(parsedServings) ? parsedServings : 4,
           cuisine: cuisine.trim(),
           diets,
+          meatPercent: isStrictVege ? 0 : meatPercent,
+          meatScope,
+          fishPreference: isStrictVege ? "NONE" : fishPreference,
           cookTwoDaysForSoupsAndOnePot: cookTwoDays,
-          meatlessOrFishFriday: meatlessFriday,
+          meatlessOrFishFriday: isStrictVege ? false : meatlessFriday,
           avoidLast14Days,
           notes: notes.trim(),
           excludeTitles,
@@ -771,7 +850,9 @@ export function AutoPlannerDialog({
           source,
           cuisine: cuisine.trim(),
           diets,
-          meatlessOrFishFriday: meatlessFriday,
+          fishPreference: isStrictVege ? "NONE" : fishPreference,
+          desiredProteinType: slotDesiredProtein[entry.draftKey] ?? "ANY",
+          meatlessOrFishFriday: isStrictVege ? false : meatlessFriday,
           avoidLast14Days,
           notes: notes.trim(),
           currentDishName: entry.dishName,
@@ -868,9 +949,25 @@ export function AutoPlannerDialog({
       dishId: selectedDish.id,
       dishName: selectedDish.name,
       dishCategory: selectedDish.category,
+      proteinType: selectedDish.proteinType,
       newDish: null,
     });
   }
+
+  const draftProteinBalance = React.useMemo(
+    () => summarizeDraftProteinBalance(draftEntries, meatScope),
+    [draftEntries, meatScope],
+  );
+
+  const availableDesiredProteinOptions = React.useMemo(
+    () =>
+      isStrictVege
+        ? DESIRED_PROTEIN_OPTIONS.filter(
+            (opt) => opt.value === "ANY" || opt.value === "VEGETARIAN",
+          )
+        : DESIRED_PROTEIN_OPTIONS,
+    [isStrictVege],
+  );
 
   const uniqueNewAiDishesCount = React.useMemo(() => {
     const names = new Set<string>();
@@ -957,6 +1054,7 @@ export function AutoPlannerDialog({
       setHasManualStartDate(false);
       setExcludedVariantTitles([]);
       setSlotExcludedTitles({});
+      setSlotDesiredProtein({});
       setSwappingDraftKey(null);
       setExpandNewDishInstructions(false);
       setStep("config");
@@ -1164,6 +1262,107 @@ export function AutoPlannerDialog({
             </div>
           </div>
 
+          <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/35 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor="auto-plan-meat-slider" className="text-xs font-semibold sm:text-sm">
+                Udział mięsa i ryb w planie
+              </Label>
+              <Badge variant="outline" className="font-mono text-xs font-bold">
+                {isStrictVege ? 0 : meatPercent}% mięsa
+              </Badge>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {MEAT_PERCENT_PRESETS.map((preset) => {
+                const active = (isStrictVege ? 0 : meatPercent) === preset.value;
+                return (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    disabled={isGenerating || isStrictVege}
+                    onClick={() => setMeatPercent(preset.value)}
+                    className={`cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
+                      active
+                        ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--accent-foreground)]"
+                        : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
+                    }`}
+                  >
+                    {preset.value}% · {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <input
+              id="auto-plan-meat-slider"
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              disabled={isGenerating || isStrictVege}
+              value={isStrictVege ? 0 : meatPercent}
+              onChange={(event) =>
+                setMeatPercent(Number.parseInt(event.target.value, 10) || 0)
+              }
+              className="h-2 w-full cursor-pointer accent-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-55"
+            />
+
+            <p className="text-[11px] text-[var(--muted-foreground)]">
+              {proteinPreviewSummary}
+            </p>
+
+            <div className="grid gap-3 pt-1 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label className="text-[11px]">Zakres udziału mięsa</Label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {MEAT_SCOPE_OPTIONS.map((option) => {
+                    const active = meatScope === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        disabled={isGenerating}
+                        onClick={() => setMeatScope(option.value)}
+                        className={`cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                          active
+                            ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--accent-foreground)]"
+                            : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]"
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-[11px]">Ryby (w dniach bezmięsnych)</Label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {FISH_PREFERENCE_OPTIONS.map((option) => {
+                    const effectiveFish = isStrictVege ? "NONE" : fishPreference;
+                    const active = effectiveFish === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        disabled={isGenerating || isStrictVege}
+                        onClick={() => setFishPreference(option.value)}
+                        className={`cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
+                          active
+                            ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--accent-foreground)]"
+                            : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]"
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div className="space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/40 p-3.5">
             <div className="flex items-center justify-between gap-3">
               <Label htmlFor="rule-two-days" className="text-xs sm:text-sm">
@@ -1176,17 +1375,24 @@ export function AutoPlannerDialog({
                 onCheckedChange={setCookTwoDays}
               />
             </div>
-            <div className="flex items-center justify-between gap-3">
-              <Label htmlFor="rule-friday" className="text-xs sm:text-sm">
-                Piątek bezmięsny / rybny
-              </Label>
-              <Switch
-                id="rule-friday"
-                disabled={isGenerating}
-                checked={meatlessFriday}
-                onCheckedChange={setMeatlessFriday}
-              />
-            </div>
+            {isStrictVege ? (
+              <p className="text-[11px] text-emerald-800">
+                Wybrana dieta wegetariańska lub wegańska wyklucza mięso i ryby (0%) oraz blokuje
+                piątek rybny.
+              </p>
+            ) : (
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor="rule-friday" className="text-xs sm:text-sm">
+                  Piątek bezmięsny / rybny
+                </Label>
+                <Switch
+                  id="rule-friday"
+                  disabled={isGenerating}
+                  checked={meatlessFriday}
+                  onCheckedChange={setMeatlessFriday}
+                />
+              </div>
+            )}
             <div className="flex items-center justify-between gap-3">
               <Label htmlFor="rule-14-days" className="text-xs sm:text-sm">
                 Unikaj dań z ostatnich 14 dni
@@ -1238,6 +1444,31 @@ export function AutoPlannerDialog({
             </div>
           ) : null}
 
+          {draftEntries.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/40 px-3 py-2 text-xs">
+              <span className="font-semibold text-[var(--foreground)]">
+                {draftProteinBalance.scopeLabel}:
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${PROTEIN_TYPE_BADGE_CLASS.MEAT}`}
+                >
+                  Mięsne: {draftProteinBalance.meat}
+                </span>
+                <span
+                  className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${PROTEIN_TYPE_BADGE_CLASS.FISH}`}
+                >
+                  Rybne: {draftProteinBalance.fish}
+                </span>
+                <span
+                  className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${PROTEIN_TYPE_BADGE_CLASS.VEGETARIAN}`}
+                >
+                  Bezmięsne: {draftProteinBalance.vegetarian}
+                </span>
+              </div>
+            </div>
+          ) : null}
+
           <div className="max-h-[48dvh] space-y-3 overflow-y-auto pr-1">
             {groupedByDate.length === 0 ? (
               <p className="py-6 text-center text-sm text-[var(--muted-foreground)]">
@@ -1274,6 +1505,11 @@ export function AutoPlannerDialog({
                                 ? "Z bazy"
                                 : "Nowość AI"}
                             </Badge>
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${PROTEIN_TYPE_BADGE_CLASS[entry.proteinType]}`}
+                            >
+                              {PROTEIN_TYPE_LABELS[entry.proteinType]}
+                            </span>
                             {entry.isLeftover ? (
                               <Badge variant="secondary">Dzień 2 (z wczoraj)</Badge>
                             ) : null}
@@ -1315,36 +1551,61 @@ export function AutoPlannerDialog({
                                 ))}
                               </Select>
                             ) : null}
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
-                              disabled={
-                                isGenerating ||
-                                isCommitting ||
-                                swappingDraftKey !== null
-                              }
-                              onClick={() => handleSwapSlotWithAi(entry)}
-                            >
-                              {swappingDraftKey === entry.draftKey ? (
-                                <>
-                                  <Loader2
-                                    className="h-3.5 w-3.5 animate-spin"
-                                    aria-hidden="true"
-                                  />
-                                  Losuję...
-                                </>
-                              ) : (
-                                <>
-                                  <RefreshCw
-                                    className="h-3.5 w-3.5"
-                                    aria-hidden="true"
-                                  />
-                                  Inna propozycja AI
-                                </>
-                              )}
-                            </Button>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Select
+                                aria-label="Typ nowej propozycji AI"
+                                className="h-8 w-auto min-w-[108px] text-xs"
+                                disabled={
+                                  isGenerating ||
+                                  isCommitting ||
+                                  swappingDraftKey !== null
+                                }
+                                value={slotDesiredProtein[entry.draftKey] ?? "ANY"}
+                                onChange={(event) =>
+                                  setSlotDesiredProtein((prev) => ({
+                                    ...prev,
+                                    [entry.draftKey]: event.target
+                                      .value as DesiredProteinType,
+                                  }))
+                                }
+                              >
+                                {availableDesiredProteinOptions.map((option) => (
+                                  <option key={option.value} value={option.value}>
+                                    Typ: {option.label}
+                                  </option>
+                                ))}
+                              </Select>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
+                                disabled={
+                                  isGenerating ||
+                                  isCommitting ||
+                                  swappingDraftKey !== null
+                                }
+                                onClick={() => handleSwapSlotWithAi(entry)}
+                              >
+                                {swappingDraftKey === entry.draftKey ? (
+                                  <>
+                                    <Loader2
+                                      className="h-3.5 w-3.5 animate-spin"
+                                      aria-hidden="true"
+                                    />
+                                    Losuję...
+                                  </>
+                                ) : (
+                                  <>
+                                    <RefreshCw
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden="true"
+                                    />
+                                    Inna propozycja AI
+                                  </>
+                                )}
+                              </Button>
+                            </div>
                           </div>
                         </div>
 

@@ -15,6 +15,7 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import type { FamilyDietaryPreferences } from "@/lib/ai/meal-plan-protein";
 import {
   addDays,
   formatPolishDayMonth,
@@ -55,6 +56,7 @@ interface PlanClientProps {
   todayStr: string;
   initialEntries: MealPlanEntryDto[];
   dishes: DishOptionDto[];
+  familyPreferences: FamilyDietaryPreferences;
 }
 
 function normalizeEntryDate(value: string): string {
@@ -84,6 +86,7 @@ export function PlanClient({
   todayStr,
   initialEntries,
   dishes,
+  familyPreferences,
 }: PlanClientProps) {
   const [weekMonday, setWeekMonday] = React.useState(initialMonday);
   const [selectedMobileDate, setSelectedMobileDate] = React.useState(() => {
@@ -1019,6 +1022,7 @@ export function PlanClient({
         todayStr={todayStr}
         currentEntries={currentWeekScheduledSlots}
         dishes={dishes}
+        familyPreferences={familyPreferences}
         onBackgroundStatusChange={setAutoPlanBgStatus}
         onCommitted={async (msg) => {
           setStatusMessage({ type: "success", text: msg });

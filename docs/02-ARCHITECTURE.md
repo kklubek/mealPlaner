@@ -32,7 +32,9 @@ mealPlaner/
 │       │   └── migration.sql
 │       ├── 20261202000000_ai_meal_plan_jobs/
 │       │   └── migration.sql
-│       └── 20261203000000_ai_ideas_jobs/
+│       ├── 20261203000000_ai_ideas_jobs/
+│       │   └── migration.sql
+│       └── 20261207000000_family_diet_preferences/
 │           └── migration.sql
 ├── public/
 │   ├── manifest.json
@@ -71,6 +73,7 @@ mealPlaner/
 │   │       │   └── me/route.ts
 │   │       ├── family/
 │   │       │   ├── route.ts           # GET dane rodziny, PATCH nazwa / ustawienia AI
+│   │       │   ├── preferences/route.ts # PATCH domyślne preferencje żywieniowe Rodziny
 │   │       │   ├── create/route.ts    # POST utworzenie nowej rodziny
 │   │       │   ├── join/route.ts      # POST dołączenie po kodzie zaproszenia
 │   │       │   ├── invite/rotate/route.ts
@@ -131,6 +134,8 @@ mealPlaner/
 │       │   ├── ideas-runner.ts        # Wykonanie zadań Generatora Pomysłów w tle + wygaszanie + walidacja wyniku
 │       │   ├── meal-plan-diversity.ts # Ekstrakcja składników, recentMeals, adaptacyjny MIXED, normalizacja nowości
 │       │   ├── meal-plan-diversity.test.ts # Testy jednostkowe logiki różnorodności (node --test)
+│       │   ├── meal-plan-protein.ts   # Klasyfikacja potraw (MEAT/FISH/VEGETARIAN) i kalkulator bilansu białek
+│       │   ├── meal-plan-protein.test.ts # Testy jednostkowe modułu bilansu białek (node --test)
 │       │   ├── meal-plan-runner.ts    # Wykonanie zadań Auto-Planera w tle + wygaszanie + parseStoredDraft
 │       │   ├── recipe-instructions.ts # Rozwijanie szczegółowych przepisów krok po kroku wyłącznie z istniejących składników
 │       │   ├── responses.ts           # Wspólny wrapper OpenAI Responses API (retry przy max_output_tokens, reasoning.effort=low, fallbacki)
@@ -223,13 +228,30 @@ enum AiJobStatus {
   FAILED
 }
 
+enum MeatPreferenceScope {
+  MAIN_ONLY
+  ALL_SLOTS
+}
+
+enum FishPreference {
+  NONE
+  OCCASIONAL
+  ANY
+}
+
 model Family {
-  id             String          @id @default(cuid())
-  name           String
-  inviteCode     String          @unique
-  aiModel        String?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  id                         String              @id @default(cuid())
+  name                       String
+  inviteCode                 String              @unique
+  aiModel                    String?
+  defaultDiets               String[]            @default(["STANDARD"])
+  defaultServings            Int                 @default(4)
+  defaultMeatPercent         Int                 @default(50)
+  defaultMeatScope           MeatPreferenceScope @default(MAIN_ONLY)
+  defaultFishPreference      FishPreference      @default(OCCASIONAL)
+  defaultMeatlessOrFishFriday Boolean            @default(false)
+  createdAt                  DateTime            @default(now())
+  updatedAt                  DateTime            @updatedAt
 
   members        User[]
   dishes         Dish[]
@@ -392,7 +414,8 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 | `/api/auth/me` | `GET` | Sesja | Brak | Dane zalogowanego użytkownika oraz aktualnej Rodziny |
 | `/api/family/create` | `POST` | Sesja (`familyId == null`) | Tak (IP + User) | Utworzenie nowej Rodziny (wymaga `accessCode`, gdy ustawiono `REGISTRATION_ACCESS_CODE`) z losowym `inviteCode` i rolą `OWNER` |
 | `/api/family/join` | `POST` | Sesja (`familyId == null`) | Tak (IP + User) | Dołączenie do Rodziny po `inviteCode` z rolą `MEMBER` |
-| `/api/family` | `GET`, `PATCH` | Sesja + Rodzina (`PATCH`: `OWNER`) | Standardowy | Pobranie danych Rodziny/członków; aktualizacja nazwy lub `aiModel` |
+| `/api/family` | `GET`, `PATCH` | Sesja + Rodzina (`PATCH`: `OWNER`) | Standardowy | Pobranie danych Rodziny/członków/preferencji; aktualizacja nazwy lub `aiModel` |
+| `/api/family/preferences` | `PATCH` | Sesja + Rodzina (`OWNER`/`MEMBER`) | Standardowy | Aktualizacja domyślnych preferencji żywieniowych Rodziny (`defaultDiets`, `defaultServings`, `defaultMeatPercent`, `defaultMeatScope`, `defaultFishPreference`, `defaultMeatlessOrFishFriday`) |
 | `/api/family/invite/rotate` | `POST` | `OWNER` | Tak (User) | Wygenerowanie nowego kryptograficznie losowego `inviteCode` |
 | `/api/family/members/[userId]` | `DELETE` | `OWNER` (lub `self` dla `MEMBER`) | Standardowy | Usunięcie członka z Rodziny lub opuszczenie Rodziny |
 | `/api/ai/models` | `GET` | `OWNER` | Tak (Family) | Pobranie listy modeli przez `openai.models.list()`, filtracja i sortowanie |
@@ -454,7 +477,7 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 
 ### Deduplikacja `newDishes`, kontekst różnorodności, wykonanie w tle i podmiana slotów w Auto-Planerze
 - `POST /api/ai/meal-plan` tworzy w PostgreSQL rekord `AiMealPlanJob` (`status: PENDING`, przypisany do `session.familyId`), zleca wykonanie `executeMealPlanJob()` w tle przez `after()` z `next/server` i natychmiast zwraca `202 Accepted` z `jobId` (lub `409` z `activeJobId`, jeśli dla Rodziny trwa już inne generowanie).
-- `fetchFamilyPlanningContext()` w `src/lib/ai/meal-plan-runner.ts` oraz helpery z `src/lib/ai/meal-plan-diversity.ts` pobierają kompaktową listę potraw Rodziny (wraz z `keyIngredients`) oraz pełną historię posiłków z ostatnich 14 dni i sąsiednich dni (`recentMeals`, obejmującą zarówno `Dish`, jak i `customTitle`), przekazując ją we **wszystkich trybach** (w tym `AI_ONLY`). Dla trybu `MIXED` funkcja `computeMixingGuidance()` adaptacyjnie wylicza udział bazy i nowości AI względem liczby świeżych potraw w bazie, a instrukcje systemowe wymuszają rotację źródeł białka, baz węglowodanowych, stylów zup i kuchni oraz poszanowanie `excludeTitles`.
+- `fetchFamilyPlanningContext()` w `src/lib/ai/meal-plan-runner.ts` oraz helpery z `src/lib/ai/meal-plan-diversity.ts` i `src/lib/ai/meal-plan-protein.ts` pobierają kompaktową listę potraw Rodziny (wraz z `keyIngredients` oraz automatycznie wyliczoną klasyfikacją `proteinType`: `MEAT` / `FISH` / `VEGETARIAN`) oraz pełną historię posiłków z ostatnich 14 dni i sąsiednich dni (`recentMeals`, obejmującą zarówno `Dish`, jak i `customTitle`), przekazując ją we **wszystkich trybach** (w tym `AI_ONLY`). Dla trybu `MIXED` funkcja `computeMixingGuidance()` adaptacyjnie wylicza udział bazy i nowości AI względem liczby świeżych potraw w bazie, funkcja `computeProteinGuidance()` przelicza procentowy udział mięsa, zakres (`MAIN_ONLY` vs `ALL_SLOTS`), preferencję ryb i regułę piątkową na konkretne cele liczbowe (`targetMeatCount`, `targetFishCount`, `targetVegetarianCount`), a instrukcje systemowe dopasowują reguły rotacji białek do zadanego bilansu, rotują bazy węglowodanowe, style zup i kuchnie oraz szanują `excludeTitles`.
 - `executeMealPlanJob()` używa schematu ze zdeduplikowaną tablicą `newDishes` (każda unikalna nowa potrawa ma `tempKey`, a wpisy w `entries` wskazują `newDishKey`, dzięki czemu dania gotowane na 2 dni nie powielają składników i instrukcji w wyjściu JSON), wylicza budżet tokenów przez `computeMealPlanOutputBudget()` (`8000–16000` w 1. próbie z trybem `COMPACT` dla większych planów i automatycznym ponowieniem w trybie `ULTRA_COMPACT` do `32000` z `reasoning.effort = "low"` przy wykryciu `reasoning_tokens` oraz bezpiecznym fallbackiem dla `400`), a wynik lub komunikat błędu zapisuje w `AiMealPlanJob` (z wygaszaniem przeterminowanych zadań po 4 minutach).
 - `POST /api/ai/meal-plan/swap-slot` umożliwia wygenerowanie pojedynczej alternatywy AI dla wybranego slotu w Drafcie (`aiSwapSlotOutputSchema`) z uwzględnieniem reszty Draftu (`otherDraftDishes`), `recentMeals`, `excludeTitles` i ścisłą walidacją przynależności `dishId` do `session.familyId`.
 - Klient (`AutoPlannerDialog`) zapisuje `jobId` w `sessionStorage`, odpytuje `GET /api/ai/meal-plan/[jobId]` (`Cache-Control: no-store`) co 2,5 s oraz natychmiast po zdarzeniach `visibilitychange`, `focus` i `online`, udostępnia akcje **„Wylosuj inny wariant”** oraz **„Inna propozycja AI”** (z kaskadową aktualizacją dnia 2 dla dań 2-dniowych), co zapewnia pełną odporność na wygaszenie ekranu iOS i limit 100 s Cloudflare.

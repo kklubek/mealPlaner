@@ -339,6 +339,39 @@ export const mealPlanCopySchema = z.object({
 
 export const weeklyPlanSourceSchema = z.enum(["DB_ONLY", "MIXED", "AI_ONLY"]);
 
+export const proteinTypeSchema = z.enum(["MEAT", "FISH", "VEGETARIAN"]);
+
+export const desiredProteinTypeSchema = z.enum([
+  "ANY",
+  "MEAT",
+  "FISH",
+  "VEGETARIAN",
+]);
+
+export const meatScopeSchema = z.enum(["MAIN_ONLY", "ALL_SLOTS"]);
+
+export const fishPreferenceSchema = z.enum(["NONE", "OCCASIONAL", "ANY"]);
+
+export const familyDietaryPreferencesSchema = z.object({
+  defaultDiets: z
+    .array(dietSchema)
+    .min(1, "Wybierz co najmniej jedną opcję diety.")
+    .max(8, "Wybrano zbyt wiele diet."),
+  defaultServings: z
+    .number({ invalid_type_error: "Liczba porcji musi być liczbą." })
+    .int("Liczba porcji musi być liczbą całkowitą.")
+    .min(1, "Minimalna liczba porcji to 1.")
+    .max(30, "Maksymalna liczba porcji to 30."),
+  defaultMeatPercent: z
+    .number({ invalid_type_error: "Udział mięsa musi być liczbą." })
+    .int("Udział mięsa musi być liczbą całkowitą.")
+    .min(0, "Udział mięsa nie może być mniejszy niż 0%.")
+    .max(100, "Udział mięsa nie może być większy niż 100%."),
+  defaultMeatScope: meatScopeSchema,
+  defaultFishPreference: fishPreferenceSchema,
+  defaultMeatlessOrFishFriday: z.boolean(),
+});
+
 export const weeklyPlanRequestSchema = z.object({
   startDate: z
     .string({ required_error: "Wybierz datę początkową." })
@@ -363,6 +396,15 @@ export const weeklyPlanRequestSchema = z.object({
     .default(4),
   cuisine: z.string().trim().max(60).optional().default(""),
   diets: z.array(dietSchema).max(8).optional().default([]),
+  meatPercent: z
+    .number({ invalid_type_error: "Udział mięsa musi być liczbą." })
+    .int("Udział mięsa musi być liczbą całkowitą.")
+    .min(0, "Udział mięsa nie może być mniejszy niż 0%.")
+    .max(100, "Udział mięsa nie może być większy niż 100%.")
+    .optional()
+    .default(50),
+  meatScope: meatScopeSchema.optional().default("MAIN_ONLY"),
+  fishPreference: fishPreferenceSchema.optional().default("OCCASIONAL"),
   cookTwoDaysForSoupsAndOnePot: z.boolean().optional().default(true),
   meatlessOrFishFriday: z.boolean().optional().default(false),
   avoidLast14Days: z.boolean().optional().default(true),
@@ -393,6 +435,8 @@ export const swapDraftSlotRequestSchema = z.object({
   source: weeklyPlanSourceSchema.default("MIXED"),
   cuisine: z.string().trim().max(60).optional().default(""),
   diets: z.array(dietSchema).max(8).optional().default([]),
+  fishPreference: fishPreferenceSchema.optional().default("OCCASIONAL"),
+  desiredProteinType: desiredProteinTypeSchema.optional().default("ANY"),
   meatlessOrFishFriday: z.boolean().optional().default(false),
   avoidLast14Days: z.boolean().optional().default(true),
   notes: z
@@ -432,6 +476,7 @@ export const aiWeeklyPlanNewDishSchema = z.object({
   tempKey: z.string(),
   name: z.string(),
   category: dishCategorySchema,
+  proteinType: proteinTypeSchema,
   defaultServings: z.number(),
   prepTimeMinutes: z.number(),
   instructions: z.string(),
@@ -466,6 +511,7 @@ export const aiWeeklyPlanOutputSchema = z.object({
 export const aiSwapSlotNewDishSchema = z.object({
   name: z.string(),
   category: dishCategorySchema,
+  proteinType: proteinTypeSchema,
   defaultServings: z.number(),
   prepTimeMinutes: z.number(),
   instructions: z.string(),

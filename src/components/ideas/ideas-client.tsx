@@ -146,10 +146,20 @@ function getTodayDateString(): string {
   return `${year}-${month}-${day}`;
 }
 
-export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
+export function IdeasClient({
+  familyDishCount,
+  defaultDiets,
+  defaultServings,
+}: {
+  familyDishCount: number;
+  defaultDiets: readonly string[];
+  defaultServings: number;
+}) {
   const [mode, setMode] = React.useState<IdeasMode>("INGREDIENTS");
   const [cuisine, setCuisine] = React.useState("");
-  const [diets, setDiets] = React.useState<string[]>(["STANDARD"]);
+  const [diets, setDiets] = React.useState<string[]>(() =>
+    defaultDiets.length > 0 ? [...defaultDiets] : ["STANDARD"],
+  );
   const [mealType, setMealType] = React.useState<string>("ANY");
   const [maxPrepTime, setMaxPrepTime] = React.useState<string>("");
   const [ingredientsOrCraving, setIngredientsOrCraving] = React.useState("");
@@ -180,7 +190,9 @@ export function IdeasClient({ familyDishCount }: { familyDishCount: number }) {
   const [calendarIdeaIndex, setCalendarIdeaIndex] = React.useState<number | null>(null);
   const [calendarDate, setCalendarDate] = React.useState(getTodayDateString);
   const [calendarSlot, setCalendarSlot] = React.useState<MealSlot>("MAIN");
-  const [calendarServings, setCalendarServings] = React.useState("4");
+  const [calendarServings, setCalendarServings] = React.useState(() =>
+    String(defaultServings),
+  );
   const [isAddingToCalendar, setIsAddingToCalendar] = React.useState(false);
   const [calendarSuccess, setCalendarSuccess] = React.useState<string | null>(null);
 

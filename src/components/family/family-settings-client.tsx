@@ -10,13 +10,30 @@ import {
   History,
   LogOut,
   RefreshCw,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   UserMinus,
   Users,
 } from "lucide-react";
+import {
+  computeProteinGuidance,
+  formatProteinPreviewSummary,
+  isVegetarianOrVeganDiets,
+  normalizeDietaryPreferences,
+  type DietValue,
+  type FamilyDietaryPreferences,
+  type FishPreference,
+  type MeatScope,
+} from "@/lib/ai/meal-plan-protein";
 import { APP_VERSION } from "@/lib/changelog";
-import { FAMILY_ROLE_LABELS } from "@/lib/labels";
+import {
+  DIET_OPTIONS,
+  FAMILY_ROLE_LABELS,
+  FISH_PREFERENCE_OPTIONS,
+  MEAT_PERCENT_PRESETS,
+  MEAT_SCOPE_OPTIONS,
+} from "@/lib/labels";
 import { getUserInitials } from "@/lib/ui-theme";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -30,6 +47,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Dialog } from "@/components/ui/dialog";
 
@@ -49,6 +67,7 @@ export interface FamilySettingsInitialData {
     aiModel: string | null;
     defaultAiModel: string | null;
     effectiveAiModel: string | null;
+    preferences: FamilyDietaryPreferences;
     members: FamilyMemberDto[];
   };
   currentUser: {
@@ -105,6 +124,60 @@ export function FamilySettingsClient({
   const [isSavingAi, setIsSavingAi] = React.useState(false);
   const [isTestingAi, setIsTestingAi] = React.useState(false);
   const [removingUserId, setRemovingUserId] = React.useState<string | null>(null);
+
+  const [prefDiets, setPrefDiets] = React.useState<DietValue[]>(
+    initialData.family.preferences.defaultDiets,
+  );
+  const [prefServings, setPrefServings] = React.useState(
+    String(initialData.family.preferences.defaultServings),
+  );
+  const [prefMeatPercent, setPrefMeatPercent] = React.useState(
+    initialData.family.preferences.defaultMeatPercent,
+  );
+  const [prefMeatScope, setPrefMeatScope] = React.useState<MeatScope>(
+    initialData.family.preferences.defaultMeatScope,
+  );
+  const [prefFishPreference, setPrefFishPreference] = React.useState<FishPreference>(
+    initialData.family.preferences.defaultFishPreference,
+  );
+  const [prefMeatlessFriday, setPrefMeatlessFriday] = React.useState(
+    initialData.family.preferences.defaultMeatlessOrFishFriday,
+  );
+  const [isSavingPreferences, setIsSavingPreferences] = React.useState(false);
+  const [preferencesStatus, setPreferencesStatus] = React.useState<{
+    type: "success" | "destructive";
+    message: string;
+  } | null>(null);
+
+  const isPrefStrictVege = isVegetarianOrVeganDiets(prefDiets);
+
+  const prefPreviewSummary = React.useMemo(() => {
+    const previewDates = [
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-11",
+      "2026-12-12",
+      "2026-12-13",
+    ];
+    const guidance = computeProteinGuidance({
+      targetDates: previewDates,
+      slots: ["SOUP", "MAIN"],
+      meatPercent: prefMeatPercent,
+      meatScope: prefMeatScope,
+      fishPreference: prefFishPreference,
+      diets: prefDiets,
+      meatlessOrFishFriday: prefMeatlessFriday,
+    });
+    return formatProteinPreviewSummary(guidance);
+  }, [
+    prefMeatPercent,
+    prefMeatScope,
+    prefFishPreference,
+    prefDiets,
+    prefMeatlessFriday,
+  ]);
 
   async function handleCopyInviteCode() {
     if (!inviteCode) {
@@ -368,6 +441,84 @@ export function FamilySettingsClient({
     router.refresh();
   }
 
+  function togglePrefDiet(value: DietValue) {
+    setPrefDiets((prev) => {
+      if (value === "STANDARD") {
+        return ["STANDARD"];
+      }
+      const withoutStandard = prev.filter((item) => item !== "STANDARD");
+      const next: DietValue[] = withoutStandard.includes(value)
+        ? withoutStandard.filter((item) => item !== value)
+        : [...withoutStandard, value];
+      const finalDiets: DietValue[] = next.length === 0 ? ["STANDARD"] : next;
+      if (isVegetarianOrVeganDiets(finalDiets)) {
+        setPrefMeatPercent(0);
+        setPrefFishPreference("NONE");
+        setPrefMeatlessFriday(false);
+      }
+      return finalDiets;
+    });
+  }
+
+  async function handleSavePreferences(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPreferencesStatus(null);
+    setIsSavingPreferences(true);
+
+    const parsedServings = Number.parseInt(prefServings, 10);
+    const normalizedPayload = normalizeDietaryPreferences({
+      defaultDiets: prefDiets,
+      defaultServings: Number.isFinite(parsedServings) ? parsedServings : 4,
+      defaultMeatPercent: prefMeatPercent,
+      defaultMeatScope: prefMeatScope,
+      defaultFishPreference: prefFishPreference,
+      defaultMeatlessOrFishFriday: prefMeatlessFriday,
+    });
+
+    try {
+      const response = await fetch("/api/family/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(normalizedPayload),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        preferences?: FamilyDietaryPreferences;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !data?.preferences) {
+        setPreferencesStatus({
+          type: "destructive",
+          message:
+            data?.error ??
+            "Nie udało się zapisać preferencji żywieniowych Rodziny.",
+        });
+        return;
+      }
+
+      setPrefDiets(data.preferences.defaultDiets);
+      setPrefServings(String(data.preferences.defaultServings));
+      setPrefMeatPercent(data.preferences.defaultMeatPercent);
+      setPrefMeatScope(data.preferences.defaultMeatScope);
+      setPrefFishPreference(data.preferences.defaultFishPreference);
+      setPrefMeatlessFriday(data.preferences.defaultMeatlessOrFishFriday);
+
+      setPreferencesStatus({
+        type: "success",
+        message:
+          "Zapisano domyślne preferencje żywieniowe Rodziny. Auto-Planer i Generator Pomysłów będą z nich korzystać przy starcie.",
+      });
+      router.refresh();
+    } catch {
+      setPreferencesStatus({
+        type: "destructive",
+        message: "Błąd połączenia z serwerem podczas zapisywania preferencji.",
+      });
+    } finally {
+      setIsSavingPreferences(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -533,6 +684,207 @@ export function FamilySettingsClient({
               })}
             </div>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Sekcja Preferencje żywieniowe Rodziny */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-700 ring-1 ring-amber-200/70">
+              <SlidersHorizontal className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <CardTitle className="font-display text-xl">
+                Preferencje żywieniowe Rodziny
+              </CardTitle>
+              <CardDescription>
+                Domyślne ustawienia diet, udziału mięsa, ryb i porcji ładowane automatycznie w
+                Auto-Planerze oraz Generatorze Pomysłów AI.
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSavePreferences} className="space-y-5">
+            {preferencesStatus ? (
+              <Alert variant={preferencesStatus.type}>
+                <AlertDescription>{preferencesStatus.message}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="family-pref-servings">Domyślna liczba porcji</Label>
+                <Input
+                  id="family-pref-servings"
+                  type="number"
+                  min={1}
+                  max={30}
+                  required
+                  disabled={isSavingPreferences}
+                  value={prefServings}
+                  onChange={(event) => setPrefServings(event.target.value)}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Domyślne diety / ograniczenia</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {DIET_OPTIONS.map((diet) => {
+                    const active = prefDiets.includes(diet.value);
+                    return (
+                      <button
+                        key={diet.value}
+                        type="button"
+                        disabled={isSavingPreferences}
+                        onClick={() => togglePrefDiet(diet.value)}
+                        className={`cursor-pointer rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                          active
+                            ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--accent-foreground)]"
+                            : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
+                        }`}
+                      >
+                        {diet.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--secondary)]/35 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <Label htmlFor="family-pref-meat-slider" className="text-sm font-semibold">
+                    Domyślny udział mięsa w planie
+                  </Label>
+                  <p className="text-xs text-[var(--muted-foreground)]">
+                    Ustal, jaka część posiłków ma zawierać mięso (0% dla wegetarian, 100% dla
+                    mięsożerców).
+                  </p>
+                </div>
+                <Badge variant="outline" className="font-mono text-sm font-bold">
+                  {isPrefStrictVege ? 0 : prefMeatPercent}%
+                </Badge>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {MEAT_PERCENT_PRESETS.map((preset) => {
+                  const active = (isPrefStrictVege ? 0 : prefMeatPercent) === preset.value;
+                  return (
+                    <button
+                      key={preset.value}
+                      type="button"
+                      disabled={isSavingPreferences || isPrefStrictVege}
+                      onClick={() => setPrefMeatPercent(preset.value)}
+                      className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
+                        active
+                          ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--accent-foreground)]"
+                          : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
+                      }`}
+                    >
+                      {preset.value}% · {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <input
+                id="family-pref-meat-slider"
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                disabled={isSavingPreferences || isPrefStrictVege}
+                value={isPrefStrictVege ? 0 : prefMeatPercent}
+                onChange={(event) =>
+                  setPrefMeatPercent(Number.parseInt(event.target.value, 10) || 0)
+                }
+                className="h-2 w-full cursor-pointer accent-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-55"
+              />
+
+              <p className="text-xs font-medium text-[var(--foreground)]">
+                Podgląd dla 7 dni: <span className="font-normal text-[var(--muted-foreground)]">{prefPreviewSummary}</span>
+              </p>
+
+              <div className="grid gap-3 pt-1 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Zakres udziału mięsa</Label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {MEAT_SCOPE_OPTIONS.map((option) => {
+                      const active = prefMeatScope === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          disabled={isSavingPreferences}
+                          onClick={() => setPrefMeatScope(option.value)}
+                          className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                            active
+                              ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--accent-foreground)]"
+                              : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]"
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Preferencja ryb (w dniach bezmięsnych)</Label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {FISH_PREFERENCE_OPTIONS.map((option) => {
+                      const effectiveFish = isPrefStrictVege ? "NONE" : prefFishPreference;
+                      const active = effectiveFish === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          disabled={isSavingPreferences || isPrefStrictVege}
+                          onClick={() => setPrefFishPreference(option.value)}
+                          className={`cursor-pointer rounded-lg border px-2 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
+                            active
+                              ? "border-[var(--primary)] bg-[var(--accent)] text-[var(--accent-foreground)]"
+                              : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]"
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {isPrefStrictVege ? (
+                <p className="text-xs text-emerald-800">
+                  Aktywna dieta wegetariańska lub wegańska blokuje mięso i ryby (0%) oraz wyłącza
+                  regułę piątkową.
+                </p>
+              ) : (
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <Label htmlFor="family-pref-friday" className="text-xs sm:text-sm">
+                    Domyślnie piątek bezmięsny / rybny
+                  </Label>
+                  <Switch
+                    id="family-pref-friday"
+                    disabled={isSavingPreferences}
+                    checked={prefMeatlessFriday}
+                    onCheckedChange={setPrefMeatlessFriday}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end">
+              <Button type="submit" disabled={isSavingPreferences}>
+                {isSavingPreferences ? "Zapisywanie..." : "Zapisz preferencje żywieniowe"}
+              </Button>
+            </div>
+          </form>
         </CardContent>
       </Card>
 

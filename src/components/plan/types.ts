@@ -1,12 +1,17 @@
 import type { DishCategory, MealSlot } from "@prisma/client";
+import type { ProteinType } from "@/lib/ai/meal-plan-protein";
 import type { IngredientDto } from "@/components/dishes/types";
 
-export interface DishOptionDto {
+export interface DishSummaryDto {
   id: string;
   name: string;
   category: DishCategory;
   defaultServings: number;
   prepTimeMinutes: number | null;
+}
+
+export interface DishOptionDto extends DishSummaryDto {
+  proteinType: ProteinType;
 }
 
 export interface MealPlanEntryDto {
@@ -18,7 +23,7 @@ export interface MealPlanEntryDto {
   servings: number;
   isLeftover: boolean;
   notes: string | null;
-  dish: DishOptionDto | null;
+  dish: DishSummaryDto | null;
 }
 
 export interface DraftNewDishDto {
@@ -39,6 +44,7 @@ export interface DraftEntryDto {
   dishId: string | null;
   dishName: string;
   dishCategory: DishCategory;
+  proteinType: ProteinType;
   servings: number;
   isLeftover: boolean;
   notes: string | null;

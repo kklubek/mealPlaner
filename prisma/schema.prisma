@@ -58,13 +58,30 @@ enum AiJobStatus {
   FAILED
 }
 
+enum MeatPreferenceScope {
+  MAIN_ONLY
+  ALL_SLOTS
+}
+
+enum FishPreference {
+  NONE
+  OCCASIONAL
+  ANY
+}
+
 model Family {
-  id             String          @id @default(cuid())
-  name           String
-  inviteCode     String          @unique
-  aiModel        String?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  id                         String              @id @default(cuid())
+  name                       String
+  inviteCode                 String              @unique
+  aiModel                    String?
+  defaultDiets               String[]            @default(["STANDARD"])
+  defaultServings            Int                 @default(4)
+  defaultMeatPercent         Int                 @default(50)
+  defaultMeatScope           MeatPreferenceScope @default(MAIN_ONLY)
+  defaultFishPreference      FishPreference      @default(OCCASIONAL)
+  defaultMeatlessOrFishFriday Boolean            @default(false)
+  createdAt                  DateTime            @default(now())
+  updatedAt                  DateTime            @updatedAt
 
   members        User[]
   dishes         Dish[]
