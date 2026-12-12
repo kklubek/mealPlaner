@@ -5,6 +5,7 @@ import {
   createStructuredResponseWithRetry,
   getReasoningTokens,
   isMaxOutputTokensIncomplete,
+  resetUnsupportedTemperatureModelsForTests,
   type ResponsesClientLike,
 } from "./responses.ts";
 
@@ -371,4 +372,84 @@ test("propaguje błędy 401/500 oraz 400 przy allowToolFallback=false", async ()
       }),
     (err) => err instanceof OpenAI.APIError && err.status === 400,
   );
+});
+
+test("przekazuje temperature gdy podane oraz zapamiętuje modele bez obsługi temperature po błędzie 400", async () => {
+  resetUnsupportedTemperatureModelsForTests();
+
+  const supportedCalls: OpenAI.Responses.ResponseCreateParamsNonStreaming[] = [];
+  const supportedClient: ResponsesClientLike = {
+    responses: {
+      create: async (params) => {
+        supportedCalls.push(params);
+        return makeResponse({ status: "completed" });
+      },
+    },
+  };
+
+  await createStructuredResponseWithRetry({
+    client: supportedClient,
+    model: "model-with-temp",
+    instructions: "STD",
+    input: "{}",
+    textFormat: dummyFormat,
+    initialMaxOutputTokens: 6000,
+    retryMaxOutputTokens: 12000,
+    temperature: 1.05,
+    logContext: "test",
+  });
+
+  assert.equal(supportedCalls.length, 1);
+  assert.equal(supportedCalls[0]?.temperature, 1.05);
+
+  const fallbackCalls: OpenAI.Responses.ResponseCreateParamsNonStreaming[] = [];
+  const noTempClient: ResponsesClientLike = {
+    responses: {
+      create: async (params) => {
+        fallbackCalls.push(params);
+        if (params.temperature !== undefined) {
+          throw new OpenAI.APIError(
+            400,
+            { message: "Unsupported parameter: 'temperature' is not supported with this model." },
+            "Unsupported parameter: 'temperature' is not supported with this model.",
+            {},
+          );
+        }
+        return makeResponse({ status: "completed" });
+      },
+    },
+  };
+
+  await createStructuredResponseWithRetry({
+    client: noTempClient,
+    model: "model-no-temp",
+    instructions: "STD",
+    input: "{}",
+    textFormat: dummyFormat,
+    initialMaxOutputTokens: 6000,
+    retryMaxOutputTokens: 12000,
+    temperature: 1.05,
+    logContext: "test",
+  });
+
+  assert.equal(fallbackCalls.length, 2);
+  assert.equal(fallbackCalls[0]?.temperature, 1.05);
+  assert.equal(fallbackCalls[1]?.temperature, undefined);
+
+  // Second call for the same model should skip temperature immediately
+  await createStructuredResponseWithRetry({
+    client: noTempClient,
+    model: "model-no-temp",
+    instructions: "STD",
+    input: "{}",
+    textFormat: dummyFormat,
+    initialMaxOutputTokens: 6000,
+    retryMaxOutputTokens: 12000,
+    temperature: 1.05,
+    logContext: "test",
+  });
+
+  assert.equal(fallbackCalls.length, 3);
+  assert.equal(fallbackCalls[2]?.temperature, undefined);
+  resetUnsupportedTemperatureModelsForTests();
 });

@@ -2,6 +2,18 @@
 
 Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
 
+## [1.6.1] - 2026-12-12
+
+### Ulepszenia
+- **Większa różnorodność ponownych generacji w Auto-Planerze AI (`AI_ONLY`, `MIXED`, `DB_ONLY`, `swap-slot`):**
+  - Backend automatycznie wczytuje ostatnie ukończone szkice z `AiMealPlanJob` danej Rodziny (z ostatnich 6 godzin) w postaci `rejectedDraftDishes` (z kategorią, typem białka, tagami i głównymi składnikami) oraz łączy je z `excludeTitles`, dzięki czemu zamknięcie lub ponowne otwarcie Auto-Planera bez zatwierdzania planu nie powoduje powtarzania podobnych dań.
+  - Wprowadzono dynamiczny profil inspiracji `diversityProfile` (oraz `diversityCue` w podmianie pojedynczego slotu) losujący kierunki kulinarne (gdy kuchnia to `Dowolna`), style zup, techniki obróbki i bazy węglowodanowe, wsparty anty-klonowymi regułami w prompcie zakazującymi proponowania „bliskich kuzynów” odrzuconych dań.
+  - W `AutoPlannerDialog` zachowano pamięć odrzuconych propozycji po powrocie do konfiguracji (`Wróć do konfiguracji`), ponownym otwarciu okna przed zatwierdzeniem oraz z pojedynczych podmian slotów (`slotExcludedTitles`), dodając też możliwość ręcznego wyczyszczenia tej historii.
+  - Lista `familyDishes` jest teraz tasowana przy każdym wywołaniu (eliminacja efektu kolejności `updatedAt desc`) oraz filtrowana z wcześniej odrzuconych tytułów, a moduł `src/lib/ai/responses.ts` bezpiecznie przekazuje podwyższoną `temperature` przy regeneracji i podmianie slotów z automatycznym fallbackiem i pamięcią runtime dla modeli nieobsługujących tego parametru.
+
+### Poprawki
+- **Śledzenie ostatniego użycia potraw (`lastUsedByDishId`):** Poprawiono wyliczanie `lastUsedDate` w `fetchFamilyPlanningContext()`, aby uwzględniało również wpisy już zaplanowane w bieżącym lub przyszłym zakresie dat przy ponownym generowaniu planu.
+
 ## [1.6.0] - 2026-12-07
 
 ### Nowości

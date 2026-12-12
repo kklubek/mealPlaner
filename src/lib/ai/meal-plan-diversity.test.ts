@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildRecentMealsContext,
+  buildRejectedDraftDishesContext,
   computeMealPlanOutputBudget,
   computeMixingGuidance,
   dedupeTitles,
   extractKeyIngredients,
   normalizeAiNewDish,
+  pickMealPlanDiversityProfile,
+  pickSlotDiversityCue,
+  shuffleArray,
 } from "./meal-plan-diversity.ts";
 
 test("extractKeyIngredients pomija podstawowe przyprawy/tłuszcze i ogranicza liczbę pozycji", () => {
@@ -278,4 +282,135 @@ test("computeMealPlanOutputBudget obsługuje DB_ONLY oraz krótkie plany MIXED",
   assert.equal(shortMixed.estimatedUniqueNewDishes, 2);
   assert.equal(shortMixed.useCompactInstructions, false);
   assert.ok(shortMixed.initialMaxOutputTokens >= 12000);
+});
+
+test("shuffleArray nie mutuje oryginału, zachowuje elementy i jest deterministyczne dla podanego rng", () => {
+  const original = ["a", "b", "c", "d", "e"];
+  let seed = 42;
+  const deterministicRng = () => {
+    seed = (seed * 1664525 + 1013904223) % 0x100000000;
+    return seed / 0x100000000;
+  };
+
+  const shuffled = shuffleArray(original, deterministicRng);
+  assert.deepEqual(original, ["a", "b", "c", "d", "e"]);
+  assert.equal(shuffled.length, original.length);
+  assert.deepEqual([...shuffled].sort(), [...original].sort());
+
+  let seed2 = 42;
+  const deterministicRng2 = () => {
+    seed2 = (seed2 * 1664525 + 1013904223) % 0x100000000;
+    return seed2 / 0x100000000;
+  };
+  assert.deepEqual(shuffled, shuffleArray(original, deterministicRng2));
+});
+
+test("buildRejectedDraftDishesContext deduplikuje, wydobywa kluczowe składniki i pilnuje limitu", () => {
+  const categoryLabels = {
+    BREAKFAST: "Śniadanie",
+    SOUP: "Zupa",
+    MAIN_COURSE: "Obiad / Drugie danie",
+    ONE_POT: "Jednogarnkowe",
+    DINNER: "Kolacja",
+    SNACK_DESSERT: "Przekąska / Deser",
+  };
+
+  const result = buildRejectedDraftDishesContext(
+    [
+      {
+        dishName: "Krem z pomidorów",
+        dishCategory: "SOUP",
+        proteinType: "VEGETARIAN",
+        tags: ["krem", "wegetariańskie"],
+        ingredientNames: ["Sól", "Oliwa z oliwek", "Passata pomidorowa", "Bazylia", "Czosnek"],
+      },
+      {
+        dishName: "  krem   z pomidorów ",
+        dishCategory: "SOUP",
+        proteinType: "VEGETARIAN",
+        tags: ["duplikat"],
+        ingredientNames: ["Grzanki"],
+      },
+      {
+        dishName: "Łosoś pieczony",
+        dishCategory: "MAIN_COURSE",
+        proteinType: "FISH",
+        tags: ["ryba"],
+        ingredientNames: ["Filet z łososia", "Cytryna", "Koperek", "Pieprz"],
+      },
+      {
+        dishName: "Kurczak tikka masala",
+        dishCategory: "MAIN_COURSE",
+        proteinType: "MEAT",
+        tags: ["indyjskie"],
+        ingredientNames: ["Pierś z kurczaka", "Ryż basmati", "Jogurt grecki"],
+      },
+    ],
+    categoryLabels,
+    2,
+  );
+
+  assert.equal(result.length, 2);
+  assert.equal(result[0]?.name, "Krem z pomidorów");
+  assert.equal(result[0]?.category, "Zupa");
+  assert.equal(result[0]?.proteinType, "VEGETARIAN");
+  assert.deepEqual(result[0]?.keyIngredients, [
+    "Passata pomidorowa",
+    "Bazylia",
+    "Czosnek",
+  ]);
+  assert.equal(result[1]?.name, "Łosoś pieczony");
+  assert.equal(result[1]?.proteinType, "FISH");
+});
+
+test("pickMealPlanDiversityProfile respektuje kuchnię, slot SOUP i flagę regeneracji", () => {
+  const anyCuisineProfile = pickMealPlanDiversityProfile({
+    cuisine: "",
+    slots: ["SOUP", "MAIN"],
+    isRegeneration: true,
+    rng: () => 0.37,
+  });
+
+  assert.equal(anyCuisineProfile.isRegeneration, true);
+  assert.match(anyCuisineProfile.variationSeed, /^[0-9a-f]{8}$/);
+  assert.equal(anyCuisineProfile.culinaryAngles.length, 3);
+  assert.equal(new Set(anyCuisineProfile.culinaryAngles).size, 3);
+  assert.equal(anyCuisineProfile.soupDirections.length, 3);
+  assert.equal(anyCuisineProfile.cookingFocus.length, 3);
+  assert.equal(anyCuisineProfile.carbDirections.length, 3);
+
+  const italianOnlyProfile = pickMealPlanDiversityProfile({
+    cuisine: "Włoska",
+    slots: ["MAIN"],
+    isRegeneration: false,
+    rng: () => 0.5,
+  });
+
+  assert.equal(italianOnlyProfile.isRegeneration, false);
+  assert.deepEqual(italianOnlyProfile.culinaryAngles, []);
+  assert.deepEqual(italianOnlyProfile.soupDirections, []);
+  assert.equal(italianOnlyProfile.cookingFocus.length, 3);
+  assert.equal(italianOnlyProfile.carbDirections.length, 3);
+});
+
+test("pickSlotDiversityCue dostosowuje wskazówki do kuchni i slotu", () => {
+  const soupCue = pickSlotDiversityCue({
+    cuisine: "Dowolna",
+    slot: "SOUP",
+    rng: () => 0.25,
+  });
+  assert.match(soupCue.variationSeed, /^[0-9a-f]{8}$/);
+  assert.ok(soupCue.culinaryAngle);
+  assert.ok(soupCue.soupDirection);
+  assert.equal(soupCue.carbDirection, null);
+
+  const mainFixedCuisineCue = pickSlotDiversityCue({
+    cuisine: "Polska",
+    slot: "MAIN",
+    rng: () => 0.75,
+  });
+  assert.equal(mainFixedCuisineCue.culinaryAngle, null);
+  assert.equal(mainFixedCuisineCue.soupDirection, null);
+  assert.ok(mainFixedCuisineCue.carbDirection);
+  assert.ok(mainFixedCuisineCue.cookingFocus);
 });

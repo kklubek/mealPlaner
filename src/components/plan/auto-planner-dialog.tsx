@@ -306,7 +306,6 @@ export function AutoPlannerDialog({
     setSearchFromDate(nextSearchFrom);
     setScheduledEntries([...currentEntriesRef.current]);
     setExpandNewDishInstructions(false);
-    setExcludedVariantTitles([]);
     setSlotExcludedTitles({});
     setSlotDesiredProtein({});
     setSwappingDraftKey(null);
@@ -803,7 +802,7 @@ export function AutoPlannerDialog({
 
   async function handleGenerateDraft(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    await startMealPlanGeneration([], true);
+    await startMealPlanGeneration(excludedVariantTitles, false);
   }
 
   async function handleRegenerateVariant() {
@@ -811,7 +810,11 @@ export function AutoPlannerDialog({
       return;
     }
     const nextExcluded = dedupeTitles(
-      [...excludedVariantTitles, ...draftEntries.map((item) => item.dishName)],
+      [
+        ...excludedVariantTitles,
+        ...Object.values(slotExcludedTitles).flat(),
+        ...draftEntries.map((item) => item.dishName),
+      ],
       50,
     );
     await startMealPlanGeneration(nextExcluded, false);
@@ -1419,6 +1422,25 @@ export function AutoPlannerDialog({
             />
           </div>
 
+          {excludedVariantTitles.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/40 px-3 py-2 text-xs text-[var(--muted-foreground)]">
+              <span>
+                Pominiemy {excludedVariantTitles.length} propozycji z poprzednich
+                podglądów, aby nowy plan był wyraźnie inny.
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                disabled={isGenerating}
+                onClick={() => setExcludedVariantTitles([])}
+              >
+                Wyczyść historię
+              </Button>
+            </div>
+          ) : null}
+
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
             <Button
               type="button"
@@ -1758,8 +1780,18 @@ export function AutoPlannerDialog({
               disabled={isCommitting || isGenerating || swappingDraftKey !== null}
               onClick={() => {
                 clearStoredJobId();
-                setExcludedVariantTitles([]);
+                setExcludedVariantTitles((prev) =>
+                  dedupeTitles(
+                    [
+                      ...prev,
+                      ...Object.values(slotExcludedTitles).flat(),
+                      ...draftEntries.map((item) => item.dishName),
+                    ],
+                    50,
+                  ),
+                );
                 setSlotExcludedTitles({});
+                setSlotDesiredProtein({});
                 setSwappingDraftKey(null);
                 setStep("config");
                 setError(null);

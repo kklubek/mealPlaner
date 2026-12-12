@@ -70,6 +70,39 @@ export interface MealPlanOutputBudget {
   useCompactInstructions: boolean;
 }
 
+export interface RejectedDraftDishInput {
+  dishName: string;
+  dishCategory: DishCategory;
+  proteinType: "MEAT" | "FISH" | "VEGETARIAN";
+  tags?: readonly string[];
+  ingredientNames?: readonly string[];
+}
+
+export interface RejectedDraftDishContext {
+  name: string;
+  category: string;
+  proteinType: "MEAT" | "FISH" | "VEGETARIAN";
+  tags: string[];
+  keyIngredients: string[];
+}
+
+export interface MealPlanDiversityProfile {
+  variationSeed: string;
+  isRegeneration: boolean;
+  culinaryAngles: string[];
+  soupDirections: string[];
+  cookingFocus: string[];
+  carbDirections: string[];
+}
+
+export interface SlotDiversityCue {
+  variationSeed: string;
+  culinaryAngle: string | null;
+  cookingFocus: string;
+  soupDirection: string | null;
+  carbDirection: string | null;
+}
+
 export const SLOT_COMPATIBLE_CATEGORIES: Record<MealSlot, readonly DishCategory[]> = {
   BREAKFAST: ["BREAKFAST"],
   SOUP: ["SOUP"],
@@ -427,5 +460,192 @@ export function normalizeAiNewDish(
     instructions: rawNewDish.instructions.trim().slice(0, 20000),
     tags: cleanTags,
     ingredients: cleanIngredients,
+  };
+}
+
+const CULINARY_ANGLE_POOL = [
+  "kuchnia grecka i bałkańska (oliwki, cytryna, oregano, feta, grillowane warzywa)",
+  "kuchnia wietnamska i tajska (trawa cytrynowa, imbir, limonka, sos rybny/sojowy, świeże zioła)",
+  "kuchnia meksykańska i tex-mex (kumin, kolendra, czarna fasola, kukurydza, limonka, wędzona papryka)",
+  "kuchnia bliskowschodnia i marokańska (kmin rzymski, cynamon, harissa, ciecierzyca, tahini, granat)",
+  "nowoczesna kuchnia polska i środkowoeuropejska (majeranek, chrzan, koper, kiszonki, leśne grzyby, jabłka)",
+  "kuchnia południowych Włoch i Toskanii (kapary, suszone pomidory, rozmaryn, biała fasola, cytryna, szałwia)",
+  "domowa kuchnia japońska i koreańska (pasta miso, sezam, imbir, gochujang, ryż, marynowane warzywa)",
+  "kuchnia hiszpańska i portugalska (wędzona papryka, szafran/kurkuma, ciecierzyca, pomidory, czosnek, pietruszka)",
+  "domowa kuchnia indyjska (masala, kurkuma, imbir, czosnek, soczewica, jogurt/mleczko kokosowe)",
+  "kuchnia skandynawska i alpejska (koperek, musztarda, pieczone warzywa korzeniowe, ziołowe sosy, kwaśna śmietana)",
+  "francuskie bistro (tymianek, estragon, musztarda dijon, por, pieczarki, duszenie w bulionie)",
+  "kuchnia gruzińska i kaukaska (orzechy włoskie, kolendra, czosnek, bakłażan, granat, cząber)",
+] as const;
+
+const SOUP_DIRECTION_POOL = [
+  "zupa na warzywach korzeniowych lub kapustnych (np. kapuśniak, barszcz ukraiński, zupa z młodej kapusty lub porowo-ziemniaczana)",
+  "aromatyczna zupa azjatycka lub rozgrzewająca z imbirem, curry lub mleczkiem kokosowym",
+  "krem z nietypowych pieczonych warzyw (kalafior, dynia, pieczony seler, burak, batat lub zielony groszek z miętą)",
+  "sycąca zupa strączkowa lub śródziemnomorska (minestrone, toskańska z białą fasolą, harira lub zupa z soczewicy)",
+  "kwaśna lub ziołowa zupa tradycyjna (ogórkowa, szczawiowa, żurek/zalewajka lub koperkowa z lanym ciastem)",
+  "gęsta zupa z kaszą, makaronem lub kluseczkami (krupnik, zupa gulaszowa, grzybowa lub zupa z pulpecikami)",
+] as const;
+
+const COOKING_FOCUS_POOL = [
+  "dania z jednej blachy z piekarnika (pieczone mięso/ryba/tofu razem z warzywami i przyprawami)",
+  "szybki stir-fry z patelni lub woka z chrupiącymi warzywami i wyrazistą glazurą",
+  "aromatyczne danie duszone, potrawka, curry lub gulasz w głębokim sosie",
+  "zapiekanka z piekarnika, tarta wytrawna lub warzywa faszerowane",
+  "komponowane miski (bowle) z kaszą lub ryżem, pieczonym dodatkiem, świeżą surówką i sosem",
+  "kotleciki, pulpeciki lub szaszłyki z wyrazistą marynatą albo sosem ziołowym",
+  "placki, tortille, pita lub naleśniki wytrawne z ciepłym nadzieniem",
+  "danie jednogarnkowe z patelni na bazie makaronu, gnocchi lub orzo w sosie",
+] as const;
+
+const CARB_DIRECTION_POOL = [
+  "kasza pęczak, bulgur lub kuskus z ziołami",
+  "ziemniaki pieczone, purée z dodatkami (chrzan/czosnek/por), kopytka lub gnocchi",
+  "ryż jaśminowy, basmati lub brązowy",
+  "różnorodne makarony (orzo, udon, makaron ryżowy, tagliatelle lub muszelki)",
+  "pieczywo płaskie i wrapy (tortilla, pita, naan lub chrupiące grzanki)",
+  "kasza gryczana, jaglana lub komosa ryżowa (quinoa)",
+  "bataty, polenta lub placki warzywne/ziemniaczane",
+] as const;
+
+function pickRandomDistinct<T>(
+  pool: readonly T[],
+  count: number,
+  rng: () => number,
+): T[] {
+  if (count <= 0 || pool.length === 0) {
+    return [];
+  }
+  return shuffleArray(pool, rng).slice(0, Math.min(count, pool.length));
+}
+
+function generateVariationSeed(rng: () => number): string {
+  const value = Math.floor(rng() * 0xffffffff) >>> 0;
+  return value.toString(16).padStart(8, "0");
+}
+
+/**
+ * Returns a new Fisher-Yates shuffled copy of the input array without mutating it.
+ */
+export function shuffleArray<T>(
+  items: readonly T[],
+  rng: () => number = Math.random,
+): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const rawIndex = Math.floor(rng() * (i + 1));
+    const j = Math.max(0, Math.min(i, rawIndex));
+    const temp = copy[i];
+    copy[i] = copy[j] as T;
+    copy[j] = temp as T;
+  }
+  return copy;
+}
+
+/**
+ * Builds a compact, deduplicated summary of dishes from recent unaccepted drafts
+ * so regeneration avoids repeating similar archetypes and key ingredients.
+ */
+export function buildRejectedDraftDishesContext(
+  entries: readonly RejectedDraftDishInput[],
+  categoryLabels: Record<DishCategory, string>,
+  maxItems = 25,
+): RejectedDraftDishContext[] {
+  if (maxItems <= 0) {
+    return [];
+  }
+
+  const byName = new Map<string, RejectedDraftDishContext>();
+
+  for (const entry of entries) {
+    const cleanName = normalizeWhitespace(entry.dishName).slice(0, 120);
+    if (!cleanName) {
+      continue;
+    }
+
+    const key = cleanName.toLowerCase();
+    const cleanedTags = dedupeTitles(entry.tags ?? [], 5).map((tag) =>
+      tag.slice(0, 40),
+    );
+    const keyIngredients = extractKeyIngredients(entry.ingredientNames ?? [], 5);
+
+    const existing = byName.get(key);
+    if (!existing) {
+      byName.set(key, {
+        name: cleanName,
+        category: categoryLabels[entry.dishCategory],
+        proteinType: entry.proteinType,
+        tags: cleanedTags,
+        keyIngredients,
+      });
+      continue;
+    }
+
+    if (existing.tags.length === 0 && cleanedTags.length > 0) {
+      existing.tags = cleanedTags;
+    }
+    if (existing.keyIngredients.length === 0 && keyIngredients.length > 0) {
+      existing.keyIngredients = keyIngredients;
+    }
+  }
+
+  return Array.from(byName.values()).slice(0, maxItems);
+}
+
+/**
+ * Picks a randomized culinary inspiration profile to steer AI away from repetitive defaults.
+ */
+export function pickMealPlanDiversityProfile(args: {
+  cuisine: string;
+  slots: readonly MealSlot[];
+  isRegeneration: boolean;
+  rng?: () => number;
+}): MealPlanDiversityProfile {
+  const rng = args.rng ?? Math.random;
+  const trimmedCuisine = normalizeWhitespace(args.cuisine).toLowerCase();
+  const isAnyCuisine = trimmedCuisine === "" || trimmedCuisine === "dowolna";
+
+  return {
+    variationSeed: generateVariationSeed(rng),
+    isRegeneration: args.isRegeneration,
+    culinaryAngles: isAnyCuisine
+      ? pickRandomDistinct(CULINARY_ANGLE_POOL, 3, rng)
+      : [],
+    soupDirections: args.slots.includes("SOUP")
+      ? pickRandomDistinct(SOUP_DIRECTION_POOL, 3, rng)
+      : [],
+    cookingFocus: pickRandomDistinct(COOKING_FOCUS_POOL, 3, rng),
+    carbDirections: pickRandomDistinct(CARB_DIRECTION_POOL, 3, rng),
+  };
+}
+
+/**
+ * Picks lightweight culinary diversity cues for single-slot replacement.
+ */
+export function pickSlotDiversityCue(args: {
+  cuisine: string;
+  slot: MealSlot;
+  rng?: () => number;
+}): SlotDiversityCue {
+  const rng = args.rng ?? Math.random;
+  const trimmedCuisine = normalizeWhitespace(args.cuisine).toLowerCase();
+  const isAnyCuisine = trimmedCuisine === "" || trimmedCuisine === "dowolna";
+
+  return {
+    variationSeed: generateVariationSeed(rng),
+    culinaryAngle: isAnyCuisine
+      ? (pickRandomDistinct(CULINARY_ANGLE_POOL, 1, rng)[0] ?? null)
+      : null,
+    cookingFocus:
+      pickRandomDistinct(COOKING_FOCUS_POOL, 1, rng)[0] ??
+      COOKING_FOCUS_POOL[0],
+    soupDirection:
+      args.slot === "SOUP"
+        ? (pickRandomDistinct(SOUP_DIRECTION_POOL, 1, rng)[0] ?? null)
+        : null,
+    carbDirection:
+      args.slot === "MAIN" || args.slot === "DINNER"
+        ? (pickRandomDistinct(CARB_DIRECTION_POOL, 1, rng)[0] ?? null)
+        : null,
   };
 }

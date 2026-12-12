@@ -14,6 +14,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: "1.6.1",
+    date: "2026-12-12",
+    title: "Większa różnorodność ponownych generacji w Auto-Planerze AI",
+    summary:
+      "Kolejne próby generowania planu (szczególnie w trybie „Tylko nowości AI” i po powrocie do konfiguracji) wyraźnie różnicują kuchnie, style zup, techniki obróbki i składniki zamiast powtarzać bliskie warianty.",
+    improved: [
+      "Pamięć ostatnich szkiców z serwera (AiMealPlanJob z ostatnich 6 godz.) ze składnikami i typem białka (rejectedDraftDishes) oraz zachowywanie historii odrzuconych propozycji po powrocie do konfiguracji i podmianach pojedynczych slotów.",
+      "Dynamiczny profil inspiracji kulinarnej (diversityProfile w planie i diversityCue w podmianie slotu) oraz anty-klonowe reguły promptu blokujące proponowanie bliskich wariantów odrzuconych dań.",
+      "Tasowanie i filtrowanie kandydatów z bazy Rodziny (familyDishes) oraz bezpieczne wsparcie parametru temperature przy regeneracji z automatycznym fallbackiem dla modeli bez tego parametru.",
+    ],
+    fixed: [
+      "Poprawiono wyliczanie lastUsedDate w kontekście planowania, aby uwzględniało także posiłki już zaplanowane w bieżącym zakresie dat.",
+    ],
+  },
+  {
     version: "1.6.0",
     date: "2026-12-07",
     title: "Udział mięsa i ryb w Auto-Planerze AI oraz preferencje żywieniowe Rodziny",

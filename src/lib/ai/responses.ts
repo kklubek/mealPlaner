@@ -20,6 +20,7 @@ export interface StructuredResponseWithRetryArgs {
   tools?: OpenAI.Responses.Tool[];
   allowToolFallback?: boolean;
   initialLowReasoningEffort?: boolean;
+  temperature?: number;
   logContext: string;
   onToolsFallback?: () => void;
 }
@@ -60,6 +61,16 @@ const MAX_TOKENS_ERROR_HINTS = [
   "exceeds",
 ] as const;
 
+// Runtime cache of models that rejected the temperature parameter (never hardcoded).
+const modelsWithoutTemperature = new Set<string>();
+
+/**
+ * Clears the runtime cache of models without temperature support (for tests).
+ */
+export function resetUnsupportedTemperatureModelsForTests(): void {
+  modelsWithoutTemperature.clear();
+}
+
 async function createResponseWithFallback(args: {
   client: ResponsesClientLike;
   model: string;
@@ -70,6 +81,7 @@ async function createResponseWithFallback(args: {
   tools?: OpenAI.Responses.Tool[];
   allowToolFallback: boolean;
   useLowReasoningEffort: boolean;
+  temperature?: number;
   onToolsFallback?: () => void;
 }): Promise<{
   response: OpenAI.Responses.Response;
@@ -77,10 +89,14 @@ async function createResponseWithFallback(args: {
 }> {
   let currentMaxTokens = args.maxOutputTokens;
   let currentLowReasoning = args.useLowReasoningEffort;
+  let currentTemperature =
+    args.temperature !== undefined && !modelsWithoutTemperature.has(args.model)
+      ? args.temperature
+      : undefined;
   let currentTools = args.tools && args.tools.length > 0 ? args.tools : undefined;
   let toolsFallbackUsed = false;
 
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const response = await args.client.responses.create({
         model: args.model,
@@ -90,6 +106,9 @@ async function createResponseWithFallback(args: {
           format: args.textFormat,
         },
         max_output_tokens: currentMaxTokens,
+        ...(currentTemperature !== undefined
+          ? { temperature: currentTemperature }
+          : {}),
         ...(currentTools ? { tools: currentTools } : {}),
         ...(currentLowReasoning ? { reasoning: { effort: "low" as const } } : {}),
       });
@@ -103,6 +122,12 @@ async function createResponseWithFallback(args: {
         if (error.status === 400) {
           if (currentLowReasoning && msg.includes("reasoning")) {
             currentLowReasoning = false;
+            adjusted = true;
+          }
+
+          if (currentTemperature !== undefined && msg.includes("temperature")) {
+            modelsWithoutTemperature.add(args.model);
+            currentTemperature = undefined;
             adjusted = true;
           }
 
@@ -131,7 +156,7 @@ async function createResponseWithFallback(args: {
           adjusted = true;
         }
 
-        if (adjusted && attempt < 3) {
+        if (adjusted && attempt < 4) {
           continue;
         }
       }
@@ -164,6 +189,7 @@ export async function createStructuredResponseWithRetry(
     tools: args.tools,
     allowToolFallback,
     useLowReasoningEffort: initialLowReasoningEffort,
+    temperature: args.temperature,
     onToolsFallback: args.onToolsFallback,
   });
 
@@ -187,6 +213,7 @@ export async function createStructuredResponseWithRetry(
       tools: toolsFallbackUsed ? undefined : args.tools,
       allowToolFallback,
       useLowReasoningEffort: initialLowReasoningEffort || reasoningTokens > 0,
+      temperature: args.temperature,
       onToolsFallback: args.onToolsFallback,
     });
 
