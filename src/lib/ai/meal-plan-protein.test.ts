@@ -11,7 +11,9 @@ import {
   normalizeAllowedMeatTypes,
   normalizeDietaryPreferences,
   resolveDishProteinType,
+  resolveSlotProteinConstraint,
   summarizeDraftProteinBalance,
+  validateDishAgainstSlotConstraint,
 } from "./meal-plan-protein.ts";
 
 describe("classifyDishProteinType", () => {
@@ -542,5 +544,292 @@ describe("classifyDishMeatTypes and isDishAllowedByMeatTypes", () => {
       allowedMeatTypes: ["CHICKEN"],
     });
     assert.deepEqual(vegan.allowedMeatTypes, []);
+  });
+
+  it("handles poultry cuts, ribs, bacon declension, and game meat accurately", () => {
+    assert.deepEqual(
+      classifyDishMeatTypes({
+        name: "Udko z indyka pieczone",
+        ingredients: [{ name: "Udko z indyka" }],
+      }),
+      ["TURKEY"],
+    );
+    assert.deepEqual(
+      classifyDishMeatTypes({
+        name: "Żeberka wołowe duszone",
+        ingredients: [{ name: "Żeberka wołowe" }],
+      }),
+      ["BEEF"],
+    );
+    assert.deepEqual(
+      classifyDishMeatTypes({
+        name: "Żeberka pieczone",
+        ingredients: [{ name: "Żeberka" }],
+      }),
+      ["PORK"],
+    );
+    assert.deepEqual(
+      classifyDishMeatTypes({
+        name: "Zupa grochowa z boczkiem",
+        ingredients: [{ name: "Groch" }, { name: "Z boczkiem wędzonym" }],
+      }),
+      ["PORK"],
+    );
+    assert.equal(
+      isDishAllowedByMeatTypes(
+        {
+          name: "Gulasz z dziczyzny",
+          proteinType: "MEAT",
+          ingredients: [{ name: "Dziczyzna" }],
+        },
+        ["CHICKEN", "PORK"],
+      ),
+      false,
+    );
+  });
+});
+
+describe("resolveSlotProteinConstraint and validateDishAgainstSlotConstraint", () => {
+  it("enforces MEAT-only for MAIN when meatPercent=100, while allowing soup flexibility in MAIN_ONLY", () => {
+    const mainConstraint = resolveSlotProteinConstraint({
+      date: "2026-12-07", // Monday
+      slot: "MAIN",
+      planSlots: ["SOUP", "MAIN"],
+      diets: ["STANDARD"],
+      meatPercent: 100,
+      meatScope: "MAIN_ONLY",
+      fishPreference: "OCCASIONAL",
+      meatlessOrFishFriday: false,
+      desiredProteinType: "ANY",
+      allowedMeatTypes: ["CHICKEN", "PORK"],
+    });
+
+    assert.equal(mainConstraint.slotInMeatScope, true);
+    assert.deepEqual(mainConstraint.allowedProteinTypes, ["MEAT"]);
+    assert.equal(mainConstraint.requiredProteinType, "MEAT");
+    assert.deepEqual(mainConstraint.allowedMeatTypes, ["CHICKEN", "PORK"]);
+
+    const soupConstraint = resolveSlotProteinConstraint({
+      date: "2026-12-07",
+      slot: "SOUP",
+      planSlots: ["SOUP", "MAIN"],
+      diets: ["STANDARD"],
+      meatPercent: 100,
+      meatScope: "MAIN_ONLY",
+      fishPreference: "OCCASIONAL",
+      meatlessOrFishFriday: false,
+      desiredProteinType: "ANY",
+      allowedMeatTypes: ["CHICKEN", "PORK"],
+    });
+    assert.equal(soupConstraint.slotInMeatScope, false);
+    assert.deepEqual(soupConstraint.allowedProteinTypes, [
+      "MEAT",
+      "FISH",
+      "VEGETARIAN",
+    ]);
+
+    const soupAllSlots = resolveSlotProteinConstraint({
+      date: "2026-12-07",
+      slot: "SOUP",
+      planSlots: ["SOUP", "MAIN"],
+      diets: ["STANDARD"],
+      meatPercent: 100,
+      meatScope: "ALL_SLOTS",
+      fishPreference: "OCCASIONAL",
+      meatlessOrFishFriday: false,
+      desiredProteinType: "ANY",
+      allowedMeatTypes: ["CHICKEN"],
+    });
+    assert.equal(soupAllSlots.slotInMeatScope, true);
+    assert.deepEqual(soupAllSlots.allowedProteinTypes, ["MEAT"]);
+    assert.equal(soupAllSlots.requiredProteinType, "MEAT");
+  });
+
+  it("handles Friday meatless exception, 0% meat, strict vege, NONE fish, and explicit overrides", () => {
+    const fridayMeatless = resolveSlotProteinConstraint({
+      date: "2026-12-11", // Friday
+      slot: "MAIN",
+      planSlots: ["MAIN"],
+      diets: ["STANDARD"],
+      meatPercent: 100,
+      meatScope: "MAIN_ONLY",
+      fishPreference: "OCCASIONAL",
+      meatlessOrFishFriday: true,
+      desiredProteinType: "ANY",
+      allowedMeatTypes: ["CHICKEN"],
+    });
+    assert.equal(fridayMeatless.isFridayMeatlessSlot, true);
+    assert.deepEqual(fridayMeatless.allowedProteinTypes, ["FISH", "VEGETARIAN"]);
+    assert.equal(fridayMeatless.requiredProteinType, null);
+    assert.deepEqual(fridayMeatless.allowedMeatTypes, []);
+
+    const zeroMeatNoFish = resolveSlotProteinConstraint({
+      date: "2026-12-07",
+      slot: "MAIN",
+      diets: ["STANDARD"],
+      meatPercent: 0,
+      meatScope: "MAIN_ONLY",
+      fishPreference: "NONE",
+      meatlessOrFishFriday: false,
+      desiredProteinType: "ANY",
+      allowedMeatTypes: ["CHICKEN"],
+    });
+    assert.deepEqual(zeroMeatNoFish.allowedProteinTypes, ["VEGETARIAN"]);
+    assert.equal(zeroMeatNoFish.requiredProteinType, "VEGETARIAN");
+
+    const zeroMeatWithFish = resolveSlotProteinConstraint({
+      date: "2026-12-07",
+      slot: "MAIN",
+      diets: ["STANDARD"],
+      meatPercent: 0,
+      meatScope: "MAIN_ONLY",
+      fishPreference: "OCCASIONAL",
+      meatlessOrFishFriday: false,
+      desiredProteinType: "ANY",
+    });
+    assert.deepEqual(zeroMeatWithFish.allowedProteinTypes, [
+      "FISH",
+      "VEGETARIAN",
+    ]);
+
+    const strictVege = resolveSlotProteinConstraint({
+      date: "2026-12-07",
+      slot: "MAIN",
+      diets: ["VEGETARIAN"],
+      meatPercent: 100,
+      meatScope: "ALL_SLOTS",
+      fishPreference: "ANY",
+      meatlessOrFishFriday: false,
+      desiredProteinType: "ANY",
+    });
+    assert.deepEqual(strictVege.allowedProteinTypes, ["VEGETARIAN"]);
+    assert.equal(strictVege.effectiveFishPreference, "NONE");
+
+    const explicitVegAt100 = resolveSlotProteinConstraint({
+      date: "2026-12-07",
+      slot: "MAIN",
+      diets: ["STANDARD"],
+      meatPercent: 100,
+      meatScope: "MAIN_ONLY",
+      fishPreference: "NONE",
+      meatlessOrFishFriday: false,
+      desiredProteinType: "VEGETARIAN",
+      allowedMeatTypes: ["CHICKEN"],
+    });
+    assert.deepEqual(explicitVegAt100.allowedProteinTypes, ["VEGETARIAN"]);
+    assert.equal(explicitVegAt100.requiredProteinType, "VEGETARIAN");
+    assert.deepEqual(explicitVegAt100.allowedMeatTypes, []);
+  });
+
+  it("validates candidates against protein type, meat species, and explicit AI meat species requirement", () => {
+    const meatOnlyChicken = resolveSlotProteinConstraint({
+      date: "2026-12-07",
+      slot: "MAIN",
+      diets: ["STANDARD"],
+      meatPercent: 100,
+      meatScope: "MAIN_ONLY",
+      fishPreference: "NONE",
+      meatlessOrFishFriday: false,
+      desiredProteinType: "ANY",
+      allowedMeatTypes: ["CHICKEN"],
+    });
+
+    assert.equal(
+      validateDishAgainstSlotConstraint(
+        {
+          name: "Pierogi z serem",
+          proteinType: "VEGETARIAN",
+          ingredients: [{ name: "Twaróg" }],
+        },
+        meatOnlyChicken,
+      )?.code,
+      "DISALLOWED_PROTEIN_TYPE",
+    );
+
+    assert.equal(
+      validateDishAgainstSlotConstraint(
+        {
+          name: "Kurczak z boczkiem",
+          proteinType: "MEAT",
+          ingredients: [{ name: "Pierś z kurczaka" }, { name: "Boczek" }],
+        },
+        meatOnlyChicken,
+      )?.code,
+      "DISALLOWED_MEAT_TYPE",
+    );
+
+    assert.equal(
+      validateDishAgainstSlotConstraint(
+        {
+          name: "Pulpety z mięsa mielonego",
+          proteinType: "MEAT",
+          ingredients: [{ name: "Mięso mielone" }],
+        },
+        meatOnlyChicken,
+        { requireExplicitAllowedMeatSpecies: true },
+      )?.code,
+      "UNSPECIFIED_MEAT_WHEN_RESTRICTED",
+    );
+
+    assert.equal(
+      validateDishAgainstSlotConstraint(
+        {
+          name: "Zupa na bulionie mięsnym",
+          proteinType: "MEAT",
+          ingredients: [{ name: "Bulion mięsny" }],
+        },
+        meatOnlyChicken,
+        { requireExplicitAllowedMeatSpecies: false },
+      ),
+      null,
+    );
+
+    assert.equal(
+      validateDishAgainstSlotConstraint(
+        {
+          name: "Kurczak w sosie curry",
+          proteinType: "MEAT",
+          ingredients: [{ name: "Pierś z kurczaka" }, { name: "Mleko kokosowe" }],
+        },
+        meatOnlyChicken,
+        { requireExplicitAllowedMeatSpecies: true },
+      ),
+      null,
+    );
+
+    const noFishNoMeat = resolveSlotProteinConstraint({
+      date: "2026-12-07",
+      slot: "MAIN",
+      diets: ["STANDARD"],
+      meatPercent: 0,
+      meatScope: "MAIN_ONLY",
+      fishPreference: "NONE",
+      meatlessOrFishFriday: false,
+      desiredProteinType: "ANY",
+    });
+
+    assert.equal(
+      validateDishAgainstSlotConstraint(
+        {
+          name: "Pieczony łosoś",
+          proteinType: "FISH",
+          ingredients: [{ name: "Łosoś" }],
+        },
+        noFishNoMeat,
+      )?.code,
+      "DISALLOWED_PROTEIN_TYPE",
+    );
+
+    assert.equal(
+      validateDishAgainstSlotConstraint(
+        {
+          name: "Gulasz wołowy",
+          proteinType: "MEAT",
+          ingredients: [{ name: "Wołowina" }],
+        },
+        noFishNoMeat,
+      )?.code,
+      "DISALLOWED_PROTEIN_TYPE",
+    );
   });
 });

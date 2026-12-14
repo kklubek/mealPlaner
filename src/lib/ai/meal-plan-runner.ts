@@ -41,11 +41,16 @@ import {
 } from "@/lib/ai/responses";
 import {
   aiWeeklyPlanOutputSchema,
+  dietSchema,
   dishCategorySchema,
+  fishPreferenceSchema,
   ingredientUnitSchema,
   mealSlotSchema,
+  meatScopeSchema,
+  meatTypeSchema,
   proteinTypeSchema,
   shoppingCategorySchema,
+  weeklyPlanSourceSchema,
   type WeeklyPlanRequestInput,
 } from "@/lib/ai/schemas";
 import {
@@ -128,9 +133,28 @@ export interface NormalizedDraftEntry {
   newDish: NormalizedNewDish | null;
 }
 
+const storedGenerationConfigSchema = z.object({
+  slots: z.array(mealSlotSchema).min(1).max(5),
+  source: weeklyPlanSourceSchema,
+  cuisine: z.string().max(60),
+  diets: z.array(dietSchema).max(8),
+  meatPercent: z.number().int().min(0).max(100),
+  meatScope: meatScopeSchema,
+  fishPreference: fishPreferenceSchema,
+  allowedMeatTypes: z.array(meatTypeSchema).max(8),
+  meatlessOrFishFriday: z.boolean(),
+  avoidLast14Days: z.boolean(),
+  notes: z.string().max(500),
+});
+
+export type StoredDraftGenerationConfig = z.infer<
+  typeof storedGenerationConfigSchema
+>;
+
 export interface MealPlanDraftPayload {
   planSummary: string;
   entries: NormalizedDraftEntry[];
+  generationConfig?: StoredDraftGenerationConfig;
 }
 
 export interface FamilyPlanningDish {
@@ -172,6 +196,7 @@ const storedNewDishSchema = z.object({
 
 export const storedMealPlanDraftSchema = z.object({
   planSummary: z.string(),
+  generationConfig: storedGenerationConfigSchema.optional(),
   entries: z.array(
     z.object({
       date: z.string(),
@@ -199,6 +224,9 @@ export function parseStoredDraft(resultJson: unknown): MealPlanDraftPayload | nu
   }
   return {
     planSummary: parsed.data.planSummary,
+    ...(parsed.data.generationConfig
+      ? { generationConfig: parsed.data.generationConfig }
+      : {}),
     entries: parsed.data.entries.map((entry) => ({
       ...entry,
       proteinType:
@@ -774,6 +802,19 @@ export async function executeMealPlanJob(args: {
     const draftPayload: MealPlanDraftPayload = {
       planSummary: parsedOutput.data.planSummary.trim().slice(0, 600),
       entries: normalizedEntries,
+      generationConfig: {
+        slots: params.slots,
+        source: params.source,
+        cuisine: params.cuisine,
+        diets: params.diets,
+        meatPercent: proteinGuidance.effectiveMeatPercent,
+        meatScope: params.meatScope,
+        fishPreference: proteinGuidance.fishPreference,
+        allowedMeatTypes: effectiveAllowedMeatTypes,
+        meatlessOrFishFriday: proteinGuidance.meatlessOrFishFriday,
+        avoidLast14Days: params.avoidLast14Days,
+        notes: params.notes,
+      },
     };
 
     await prisma.aiMealPlanJob.updateMany({

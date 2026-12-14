@@ -14,6 +14,17 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: "1.7.1",
+    date: "2026-12-14",
+    title: "Utrzymanie warunków planu przy podmianie pojedynczego przepisu",
+    summary:
+      "Podmiana pojedynczego posiłku w podglądzie Draftu („Inna propozycja AI”) ściśle utrzymuje teraz wszystkie warunki wygenerowanego planu — w tym 100% lub 0% mięsa, dozwolone gatunki mięsa, preferencję ryb oraz piątek bezmięsny.",
+    fixed: [
+      "Przekazywanie pełnych parametrów planu (meatPercent, meatScope, planSlots, currentProteinType) z AutoPlannerDialog do POST /api/ai/meal-plan/swap-slot oraz zapisywanie generationConfig w AiMealPlanJob na wypadek odświeżenia lub wznowienia aplikacji z tła.",
+      "Usunięcie sprzeczności w instrukcjach AI przy podmianie slotu, spójne filtrowanie bazy Rodziny (DB_ONLY i MIXED), post-walidacja zwróconej potrawy z 1 korekcyjnym ponowieniem oraz kontekstowy wybór typu białka per slot w podglądzie Draftu.",
+    ],
+  },
+  {
     version: "1.7.0",
     date: "2026-12-14",
     title: "Ograniczenie dozwolonych rodzajów mięsa w planie i pomysłach AI",

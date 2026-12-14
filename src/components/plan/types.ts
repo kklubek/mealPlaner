@@ -1,6 +1,26 @@
 import type { DishCategory, MealSlot } from "@prisma/client";
-import type { ProteinType } from "@/lib/ai/meal-plan-protein";
+import type {
+  DietValue,
+  FishPreference,
+  MeatScope,
+  MeatType,
+  ProteinType,
+} from "@/lib/ai/meal-plan-protein";
 import type { IngredientDto } from "@/components/dishes/types";
+
+export interface DraftGenerationConfigDto {
+  slots: MealSlot[];
+  source: "DB_ONLY" | "MIXED" | "AI_ONLY";
+  cuisine: string;
+  diets: DietValue[];
+  meatPercent: number;
+  meatScope: MeatScope;
+  fishPreference: FishPreference;
+  allowedMeatTypes: MeatType[];
+  meatlessOrFishFriday: boolean;
+  avoidLast14Days: boolean;
+  notes: string;
+}
 
 export interface DishSummaryDto {
   id: string;

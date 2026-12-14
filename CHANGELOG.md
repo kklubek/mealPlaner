@@ -2,6 +2,15 @@
 
 Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
 
+## [1.7.1] - 2026-12-14
+
+### Poprawki
+- **Utrzymanie warunków planu przy podmianie pojedynczego przepisu („Inna propozycja AI” / `POST /api/ai/meal-plan/swap-slot`):**
+  - Naprawiono brak przekazywania udziału mięsa (`meatPercent`), zakresu (`meatScope`), listy slotów planu (`planSlots`) oraz typu białka bieżącego slotu (`currentProteinType`) przy podmianie pojedynczego przepisu w podglądzie Draftu.
+  - Dodano deterministyczny kalkulator ograniczeń slotu (`resolveSlotProteinConstraint`) oraz walidator kandydatów (`validateDishAgainstSlotConstraint`) w `src/lib/ai/meal-plan-protein.ts`, wsparte doprecyzowanymi regułami dla części drobiu, żeberek, odmiany słowa „boczek” oraz dziczyzny.
+  - Rozwiązano sprzeczność w instrukcjach AI dla `swap-slot` (reguła różnorodności nie wymusza już zmiany na zakazany gatunek mięsa, rybę lub danie wege, gdy ograniczenia planu wykluczają inne białka), dodano spójne filtrowanie bazy Rodziny także w trybie `DB_ONLY` oraz wprowadzono post-walidację wyniku z 1 automatycznym korekcyjnym ponowieniem.
+  - Zapisano parametry generowania (`generationConfig`) w `AiMealPlanJob.resultJson`, aby podmiana pojedynczego przepisu zachowywała aktywne warunki planu również po odświeżeniu strony lub wznowieniu aplikacji z tła, oraz dopasowano kontrolki typu białka i podgląd dozwolonych mięs w `AutoPlannerDialog`.
+
 ## [1.7.0] - 2026-12-14
 
 ### Nowości

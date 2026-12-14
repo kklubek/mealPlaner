@@ -440,6 +440,12 @@ export const swapDraftSlotRequestSchema = z.object({
     .string({ required_error: "Wybierz datę." })
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Nieprawidłowy format daty."),
   slot: mealSlotSchema,
+  planSlots: z
+    .array(mealSlotSchema)
+    .max(5)
+    .optional()
+    .default([])
+    .transform((items) => Array.from(new Set(items))),
   servings: z
     .number({ invalid_type_error: "Liczba porcji musi być liczbą." })
     .int("Liczba porcji musi być liczbą całkowitą.")
@@ -449,8 +455,17 @@ export const swapDraftSlotRequestSchema = z.object({
   source: weeklyPlanSourceSchema.default("MIXED"),
   cuisine: z.string().trim().max(60).optional().default(""),
   diets: z.array(dietSchema).max(8).optional().default([]),
+  meatPercent: z
+    .number({ invalid_type_error: "Udział mięsa musi być liczbą." })
+    .int("Udział mięsa musi być liczbą całkowitą.")
+    .min(0, "Udział mięsa nie może być mniejszy niż 0%.")
+    .max(100, "Udział mięsa nie może być większy niż 100%.")
+    .optional()
+    .default(50),
+  meatScope: meatScopeSchema.optional().default("MAIN_ONLY"),
   fishPreference: fishPreferenceSchema.optional().default("OCCASIONAL"),
   desiredProteinType: desiredProteinTypeSchema.optional().default("ANY"),
+  currentProteinType: proteinTypeSchema.optional(),
   allowedMeatTypes: z.array(meatTypeSchema).max(8).optional().default([]),
   meatlessOrFishFriday: z.boolean().optional().default(false),
   avoidLast14Days: z.boolean().optional().default(true),

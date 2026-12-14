@@ -18,6 +18,8 @@ import {
   computeProteinGuidance,
   formatProteinPreviewSummary,
   isVegetarianOrVeganDiets,
+  MEAT_TYPE_LABELS,
+  resolveSlotProteinConstraint,
   summarizeDraftProteinBalance,
   type DesiredProteinType,
   type FamilyDietaryPreferences,
@@ -61,6 +63,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import type {
   DishOptionDto,
   DraftEntryDto,
+  DraftGenerationConfigDto,
 } from "@/components/plan/types";
 
 export type AutoPlanBackgroundStatus = {
@@ -111,6 +114,7 @@ const SOURCE_OPTIONS: Array<{
 interface DraftPayloadDto {
   planSummary: string;
   entries: Array<Omit<DraftEntryDto, "draftKey">>;
+  generationConfig?: DraftGenerationConfigDto;
 }
 
 interface ApiStartJobResponse {
@@ -270,6 +274,22 @@ export function AutoPlannerDialog({
 
   const applyCompletedDraft = React.useCallback(
     (draft: DraftPayloadDto, model: string | null | undefined) => {
+      if (draft.generationConfig) {
+        const cfg = draft.generationConfig;
+        setSelectedSlots(cfg.slots.length > 0 ? cfg.slots : DEFAULT_SELECTED_SLOTS);
+        setSource(cfg.source);
+        setCuisine(cfg.cuisine);
+        setDiets(cfg.diets.length > 0 ? cfg.diets : ["STANDARD"]);
+        setMeatPercent(cfg.meatPercent);
+        setMeatScope(cfg.meatScope);
+        setFishPreference(cfg.fishPreference);
+        setMeatlessFriday(cfg.meatlessOrFishFriday);
+        setAvoidLast14Days(cfg.avoidLast14Days);
+        setNotes(cfg.notes);
+        if (cfg.meatPercent > 0 && !isVegetarianOrVeganDiets(cfg.diets)) {
+          setAllowedMeatTypes(cfg.allowedMeatTypes);
+        }
+      }
       setPlanSummary(draft.planSummary);
       setUsedModel(model ?? null);
       setDraftEntries(
@@ -828,6 +848,79 @@ export function AutoPlannerDialog({
     await startMealPlanGeneration(nextExcluded, false);
   }
 
+  const draftPlanSlots = React.useMemo(
+    () => Array.from(new Set(draftEntries.map((item) => item.slot))),
+    [draftEntries],
+  );
+
+  const getSlotDesiredProteinOptions = React.useCallback(
+    (entry: DraftEntryDto): Array<{ value: DesiredProteinType; label: string }> => {
+      const effectiveFish = isStrictVege ? "NONE" : fishPreference;
+      const effectiveMeatPercent = isStrictVege ? 0 : meatPercent;
+      const effectiveMeatlessFriday = isStrictVege ? false : meatlessFriday;
+      const baseConstraint = resolveSlotProteinConstraint({
+        date: entry.date,
+        slot: entry.slot,
+        planSlots: draftPlanSlots,
+        diets,
+        meatPercent: effectiveMeatPercent,
+        meatScope,
+        fishPreference: effectiveFish,
+        meatlessOrFishFriday: effectiveMeatlessFriday,
+        desiredProteinType: "ANY",
+        allowedMeatTypes:
+          isStrictVege || effectiveMeatPercent === 0 ? [] : allowedMeatTypes,
+      });
+
+      let anyLabel = "Wg planu";
+      if (baseConstraint.requiredProteinType === "MEAT") {
+        anyLabel = "Wg planu (Mięsne)";
+      } else if (baseConstraint.requiredProteinType === "VEGETARIAN") {
+        anyLabel = "Wg planu (Bezmięsne)";
+      } else if (baseConstraint.requiredProteinType === "FISH") {
+        anyLabel = "Wg planu (Rybne)";
+      } else if (!baseConstraint.allowedProteinTypes.includes("MEAT")) {
+        anyLabel = "Wg planu (Bez mięsa)";
+      } else if (!baseConstraint.allowedProteinTypes.includes("FISH")) {
+        anyLabel = "Wg planu (Bez ryb)";
+      }
+
+      const options: Array<{ value: DesiredProteinType; label: string }> = [
+        { value: "ANY", label: anyLabel },
+      ];
+
+      for (const opt of DESIRED_PROTEIN_OPTIONS) {
+        if (opt.value === "ANY") {
+          continue;
+        }
+        if (
+          opt.value === "MEAT" &&
+          (isStrictVege ||
+            effectiveMeatPercent === 0 ||
+            baseConstraint.isFridayMeatlessSlot)
+        ) {
+          continue;
+        }
+        if (opt.value === "FISH" && (isStrictVege || effectiveFish === "NONE")) {
+          continue;
+        }
+        options.push(opt);
+      }
+
+      return options;
+    },
+    [
+      allowedMeatTypes,
+      diets,
+      draftPlanSlots,
+      fishPreference,
+      isStrictVege,
+      meatPercent,
+      meatScope,
+      meatlessFriday,
+    ],
+  );
+
   async function handleSwapSlotWithAi(entry: DraftEntryDto) {
     if (isGenerating || isCommitting || swappingDraftKey !== null) {
       return;
@@ -850,6 +943,14 @@ export function AutoPlannerDialog({
         dishName: item.dishName,
       }));
 
+    const slotOptions = getSlotDesiredProteinOptions(entry);
+    const rawDesired = slotDesiredProtein[entry.draftKey] ?? "ANY";
+    const effectiveDesiredProtein = slotOptions.some(
+      (opt) => opt.value === rawDesired,
+    )
+      ? rawDesired
+      : "ANY";
+
     try {
       const response = await fetch("/api/ai/meal-plan/swap-slot", {
         method: "POST",
@@ -857,12 +958,16 @@ export function AutoPlannerDialog({
         body: JSON.stringify({
           date: entry.date,
           slot: entry.slot,
+          planSlots: draftPlanSlots,
           servings: entry.servings,
           source,
           cuisine: cuisine.trim(),
           diets,
+          meatPercent: isStrictVege ? 0 : meatPercent,
+          meatScope,
           fishPreference: isStrictVege ? "NONE" : fishPreference,
-          desiredProteinType: slotDesiredProtein[entry.draftKey] ?? "ANY",
+          desiredProteinType: effectiveDesiredProtein,
+          currentProteinType: entry.proteinType,
           allowedMeatTypes: isStrictVege || meatPercent === 0 ? [] : allowedMeatTypes,
           meatlessOrFishFriday: isStrictVege ? false : meatlessFriday,
           avoidLast14Days,
@@ -969,16 +1074,6 @@ export function AutoPlannerDialog({
   const draftProteinBalance = React.useMemo(
     () => summarizeDraftProteinBalance(draftEntries, meatScope),
     [draftEntries, meatScope],
-  );
-
-  const availableDesiredProteinOptions = React.useMemo(
-    () =>
-      isStrictVege
-        ? DESIRED_PROTEIN_OPTIONS.filter(
-            (opt) => opt.value === "ANY" || opt.value === "VEGETARIAN",
-          )
-        : DESIRED_PROTEIN_OPTIONS,
-    [isStrictVege],
   );
 
   const uniqueNewAiDishesCount = React.useMemo(() => {
@@ -1493,9 +1588,21 @@ export function AutoPlannerDialog({
 
           {draftEntries.length > 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/40 px-3 py-2 text-xs">
-              <span className="font-semibold text-[var(--foreground)]">
-                {draftProteinBalance.scopeLabel}:
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-[var(--foreground)]">
+                  {draftProteinBalance.scopeLabel}:
+                </span>
+                {!isStrictVege &&
+                meatPercent > 0 &&
+                allowedMeatTypes.length > 0 ? (
+                  <span className="rounded-full border border-[var(--border)] bg-[var(--card)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)]">
+                    Mięso:{" "}
+                    {allowedMeatTypes
+                      .map((mt) => MEAT_TYPE_LABELS[mt])
+                      .join(", ")}
+                  </span>
+                ) : null}
+              </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <span
                   className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${PROTEIN_TYPE_BADGE_CLASS.MEAT}`}
@@ -1599,29 +1706,42 @@ export function AutoPlannerDialog({
                               </Select>
                             ) : null}
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <Select
-                                aria-label="Typ nowej propozycji AI"
-                                className="h-8 w-auto min-w-[108px] text-xs"
-                                disabled={
-                                  isGenerating ||
-                                  isCommitting ||
-                                  swappingDraftKey !== null
-                                }
-                                value={slotDesiredProtein[entry.draftKey] ?? "ANY"}
-                                onChange={(event) =>
-                                  setSlotDesiredProtein((prev) => ({
-                                    ...prev,
-                                    [entry.draftKey]: event.target
-                                      .value as DesiredProteinType,
-                                  }))
-                                }
-                              >
-                                {availableDesiredProteinOptions.map((option) => (
-                                  <option key={option.value} value={option.value}>
-                                    Typ: {option.label}
-                                  </option>
-                                ))}
-                              </Select>
+                              {(() => {
+                                const slotProteinOptions =
+                                  getSlotDesiredProteinOptions(entry);
+                                const rawDesired =
+                                  slotDesiredProtein[entry.draftKey] ?? "ANY";
+                                const effectiveDesired = slotProteinOptions.some(
+                                  (opt) => opt.value === rawDesired,
+                                )
+                                  ? rawDesired
+                                  : "ANY";
+                                return (
+                                  <Select
+                                    aria-label="Typ nowej propozycji AI"
+                                    className="h-8 w-auto min-w-[132px] text-xs"
+                                    disabled={
+                                      isGenerating ||
+                                      isCommitting ||
+                                      swappingDraftKey !== null
+                                    }
+                                    value={effectiveDesired}
+                                    onChange={(event) =>
+                                      setSlotDesiredProtein((prev) => ({
+                                        ...prev,
+                                        [entry.draftKey]: event.target
+                                          .value as DesiredProteinType,
+                                      }))
+                                    }
+                                  >
+                                    {slotProteinOptions.map((option) => (
+                                      <option key={option.value} value={option.value}>
+                                        Typ: {option.label}
+                                      </option>
+                                    ))}
+                                  </Select>
+                                );
+                              })()}
                               <Button
                                 type="button"
                                 variant="outline"

@@ -90,7 +90,7 @@ const FISH_REGEX = new RegExp(
 );
 
 const MEAT_REGEX = new RegExp(
-  `${WORD_START_BOUNDARY}(?:kurczak|indyk|drób|drobi|wieprz|wołow|wolow|cielęc|cielec|schab|karkówk|karkowk|polędwic|poledwic|szynk|boczek|boczku|kiełbas|kielbas|parówk|parowk|kabanos|salami|bekon|żeber|zeber|mielon|łopatka|lopatka|udk|udek|podudzi|skrzydełk|skrzydelek|pierś z|piers z|kaczk|gęś|gęs|ges(?:i|ią|$|[^a-ząćęłńóśźż])|jagnięc|jagniec|królik|krolik|dziczyzn|sarnin|baran(?:in|i)|wątróbk|watrobk|kaszank|chorizo|prosciutto|pancetta|pepperoni|bulion drobiowy|bulion wołowy|bulion mięsny|wywar mięsny|rosół|rosol|szarpana|golonk|bitki|karczek|pieczeń|pieczen|stek(?:u|i|iem|ów|$|[^a-ząćęłńóśźż]))`,
+  `${WORD_START_BOUNDARY}(?:kurczak|indyk|drób|drobi|wieprz|wołow|wolow|cielęc|cielec|schab|karkówk|karkowk|polędwic|poledwic|szynk|boczek|boczk|kiełbas|kielbas|parówk|parowk|kabanos|salami|bekon|żeber|zeber|mielon|łopatka|lopatka|udk|udek|podudzi|skrzydełk|skrzydelek|pierś z|piers z|kaczk|gęś|gęs|ges(?:i|ią|$|[^a-ząćęłńóśźż])|jagnięc|jagniec|królik|krolik|dziczyzn|sarnin|baran(?:in|i)|wątróbk|watrobk|kaszank|chorizo|prosciutto|pancetta|pepperoni|bulion drobiowy|bulion wołowy|bulion mięsny|wywar mięsny|rosół|rosol|szarpana|golonk|bitki|karczek|pieczeń|pieczen|stek(?:u|i|iem|ów|$|[^a-ząćęłńóśźż]))`,
   "i",
 );
 
@@ -102,12 +102,12 @@ const DUCK_TYPE_REGEX = new RegExp(
   `${WORD_START_BOUNDARY}(?:kaczk|kacz(?:ego|ym|ej|a|e|ę)|gęś|gęs|ges(?:i|ią|$|[^a-ząćęłńóśźż]))`,
   "i",
 );
-const CHICKEN_SPECIFIC_REGEX = new RegExp(
-  `${WORD_START_BOUNDARY}(?:kurczak|kurcz|kurzęc|kurzec|skrzydełk|skrzydelek|podudzi|udk[ao]|bulion drobiowy)`,
+const CHICKEN_EXPLICIT_REGEX = new RegExp(
+  `${WORD_START_BOUNDARY}(?:kurczak|kurcz|kurzęc|kurzec)`,
   "i",
 );
 const POULTRY_GENERIC_REGEX = new RegExp(
-  `${WORD_START_BOUNDARY}(?:drób|drobiow)`,
+  `${WORD_START_BOUNDARY}(?:drób|drobiow|skrzydełk|skrzydelek|podudzi|udk[ao]|udek|udkiem|bulion drobiowy)`,
   "i",
 );
 const BEEF_TYPE_REGEX = new RegExp(
@@ -127,11 +127,15 @@ const RABBIT_TYPE_REGEX = new RegExp(
   "i",
 );
 const PORK_EXPLICIT_REGEX = new RegExp(
-  `${WORD_START_BOUNDARY}(?:wieprz|schab|karkówk|karkowk|karczek|boczek|boczku|bekon|żeberk|zeberk|golonk|chorizo|pancetta|prosciutto|salami|kaszank|smalec)`,
+  `${WORD_START_BOUNDARY}(?:wieprz|schab|karkówk|karkowk|karczek|boczek|boczk|bekon|golonk|chorizo|pancetta|prosciutto|salami|kaszank|smalec)`,
   "i",
 );
 const CURED_MEAT_GENERIC_REGEX = new RegExp(
-  `${WORD_START_BOUNDARY}(?:szynk|kiełbas|kielbas|parówk|parowk|kabanos)`,
+  `${WORD_START_BOUNDARY}(?:szynk|kiełbas|kielbas|parówk|parowk|kabanos|żeberk|zeberk|żeberek|zeberek)`,
+  "i",
+);
+const OTHER_DISALLOWED_MEAT_REGEX = new RegExp(
+  `${WORD_START_BOUNDARY}(?:dziczyzn|sarnin|jeleń|jeleni|z dzika|bażant|bazant|przepiórk|przepiork|perliczk|koźlęc|kozlec|konin|strusin)`,
   "i",
 );
 
@@ -353,9 +357,9 @@ export function resolveDishProteinType(
 function detectMeatTypesInText(text: string, target: Set<MeatType>): void {
   const hasTurkey = TURKEY_TYPE_REGEX.test(text);
   const hasDuck = DUCK_TYPE_REGEX.test(text);
-  const hasChickenSpecific = CHICKEN_SPECIFIC_REGEX.test(text);
+  const hasChickenExplicit = CHICKEN_EXPLICIT_REGEX.test(text);
   const hasChicken =
-    hasChickenSpecific ||
+    hasChickenExplicit ||
     (!hasTurkey && !hasDuck && POULTRY_GENERIC_REGEX.test(text));
   const hasBeef = BEEF_TYPE_REGEX.test(text);
   const hasVeal = VEAL_TYPE_REGEX.test(text);
@@ -379,6 +383,38 @@ function detectMeatTypesInText(text: string, target: Set<MeatType>): void {
   ) {
     target.add("PORK");
   }
+}
+
+/**
+ * Checks whether a dish contains meat species outside the 8 tracked MeatType options (e.g. game meat).
+ */
+export function hasOtherDisallowedMeatSpecies(dish: ClassifiableDishInput): boolean {
+  const ingredients = dish.ingredients ?? [];
+
+  if (ingredients.length > 0) {
+    for (const ing of ingredients) {
+      const name = ing.name.trim();
+      if (!name || PLANT_SUBSTITUTE_REGEX.test(name)) {
+        continue;
+      }
+      if (OTHER_DISALLOWED_MEAT_REGEX.test(name)) {
+        return true;
+      }
+    }
+  }
+
+  const combinedMeta = `${dish.name} ${(dish.tags ?? []).join(" ")}`.trim();
+  if (
+    combinedMeta &&
+    !VEGE_EXPLICIT_REGEX.test(combinedMeta) &&
+    (ingredients.length > 0 || !PLANT_SUBSTITUTE_REGEX.test(combinedMeta))
+  ) {
+    if (OTHER_DISALLOWED_MEAT_REGEX.test(combinedMeta)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -425,6 +461,10 @@ export function isDishAllowedByMeatTypes(
   const proteinType = dish.proteinType ?? classifyDishProteinType(dish);
   if (proteinType !== "MEAT") {
     return true;
+  }
+
+  if (hasOtherDisallowedMeatSpecies(dish)) {
+    return false;
   }
 
   const detected = classifyDishMeatTypes(dish);
@@ -718,4 +758,185 @@ export function summarizeDraftProteinBalance(
     fish,
     vegetarian,
   };
+}
+
+export interface SlotProteinConstraint {
+  isStrictVegetarianOrVegan: boolean;
+  isFridayMeatlessSlot: boolean;
+  slotInMeatScope: boolean;
+  effectiveMeatPercent: number;
+  effectiveFishPreference: FishPreference;
+  allowedProteinTypes: ProteinType[];
+  requiredProteinType: ProteinType | null;
+  allowedMeatTypes: MeatType[];
+  allowedMeatLabels: string[];
+  disallowedMeatLabels: string[];
+}
+
+/**
+ * Deterministically resolves allowed protein types and allowed meat species for a single draft slot.
+ */
+export function resolveSlotProteinConstraint(args: {
+  date: string;
+  slot: MealSlotCode;
+  planSlots?: readonly MealSlotCode[];
+  diets: readonly string[];
+  meatPercent?: number;
+  meatScope?: MeatScope;
+  fishPreference: FishPreference;
+  meatlessOrFishFriday: boolean;
+  desiredProteinType: DesiredProteinType;
+  allowedMeatTypes?: readonly string[];
+}): SlotProteinConstraint {
+  const isStrictVegetarianOrVegan = isVegetarianOrVeganDiets(args.diets);
+  const rawMeatPercent =
+    typeof args.meatPercent === "number" && Number.isFinite(args.meatPercent)
+      ? Math.round(args.meatPercent)
+      : 50;
+  const effectiveMeatPercent = isStrictVegetarianOrVegan
+    ? 0
+    : Math.min(100, Math.max(0, rawMeatPercent));
+  const effectiveFishPreference: FishPreference = isStrictVegetarianOrVegan
+    ? "NONE"
+    : args.fishPreference;
+  const effectiveMeatlessFriday = isStrictVegetarianOrVegan
+    ? false
+    : args.meatlessOrFishFriday;
+
+  const parsedDate = new Date(`${args.date}T00:00:00.000Z`);
+  const isFriday = !Number.isNaN(parsedDate.getTime()) && parsedDate.getUTCDay() === 5;
+  const isFridayMeatlessSlot = effectiveMeatlessFriday && isFriday;
+
+  const effectivePlanSlots =
+    args.planSlots && args.planSlots.length > 0 ? args.planSlots : [args.slot];
+  const hasMain = effectivePlanSlots.includes("MAIN");
+  const requestedScope = args.meatScope ?? "MAIN_ONLY";
+  const effectiveScope: MeatScope =
+    requestedScope === "MAIN_ONLY" && hasMain ? "MAIN_ONLY" : "ALL_SLOTS";
+  const slotInMeatScope =
+    effectiveScope === "ALL_SLOTS" || args.slot === "MAIN";
+
+  let allowedProteinTypes: ProteinType[];
+  if (isStrictVegetarianOrVegan) {
+    allowedProteinTypes = ["VEGETARIAN"];
+  } else if (args.desiredProteinType !== "ANY") {
+    const desired = args.desiredProteinType;
+    const isDesiredAllowed =
+      (desired === "MEAT" &&
+        !isFridayMeatlessSlot &&
+        effectiveMeatPercent > 0) ||
+      (desired === "FISH" && effectiveFishPreference !== "NONE") ||
+      desired === "VEGETARIAN";
+
+    if (isDesiredAllowed) {
+      allowedProteinTypes = [desired];
+    } else {
+      allowedProteinTypes = [];
+    }
+  } else {
+    const nextAllowed: ProteinType[] = [];
+    const strictMeatOnlySlot =
+      effectiveMeatPercent === 100 && slotInMeatScope && !isFridayMeatlessSlot;
+
+    if (!isFridayMeatlessSlot && effectiveMeatPercent > 0) {
+      nextAllowed.push("MEAT");
+    }
+    if (effectiveFishPreference !== "NONE" && !strictMeatOnlySlot) {
+      nextAllowed.push("FISH");
+    }
+    if (!strictMeatOnlySlot) {
+      nextAllowed.push("VEGETARIAN");
+    }
+    allowedProteinTypes = nextAllowed;
+  }
+
+  const requiredProteinType: ProteinType | null =
+    allowedProteinTypes.length === 1 ? (allowedProteinTypes[0] ?? null) : null;
+  const meatDisabled =
+    isStrictVegetarianOrVegan || !allowedProteinTypes.includes("MEAT");
+
+  return {
+    isStrictVegetarianOrVegan,
+    isFridayMeatlessSlot,
+    slotInMeatScope,
+    effectiveMeatPercent,
+    effectiveFishPreference,
+    allowedProteinTypes,
+    requiredProteinType,
+    ...buildMeatTypesPromptContext(args.allowedMeatTypes, meatDisabled),
+  };
+}
+
+export interface SlotConstraintViolation {
+  code:
+    | "DISALLOWED_PROTEIN_TYPE"
+    | "DISALLOWED_MEAT_TYPE"
+    | "UNSPECIFIED_MEAT_WHEN_RESTRICTED";
+  message: string;
+}
+
+const PROTEIN_TYPE_PL_LABELS: Record<ProteinType, string> = {
+  MEAT: "mięsne",
+  FISH: "rybne",
+  VEGETARIAN: "bezmięsne",
+};
+
+/**
+ * Validates a DB or AI candidate dish against resolved single-slot protein and meat-species constraints.
+ */
+export function validateDishAgainstSlotConstraint(
+  dish: ClassifiableDishInput & {
+    proteinType?: ProteinType;
+    meatTypes?: readonly MeatType[];
+  },
+  constraint: SlotProteinConstraint,
+  options?: { requireExplicitAllowedMeatSpecies?: boolean },
+): SlotConstraintViolation | null {
+  const proteinType = dish.proteinType ?? classifyDishProteinType(dish);
+
+  if (!constraint.allowedProteinTypes.includes(proteinType)) {
+    const allowedText = constraint.allowedProteinTypes
+      .map((item) => PROTEIN_TYPE_PL_LABELS[item])
+      .join(" lub ");
+    return {
+      code: "DISALLOWED_PROTEIN_TYPE",
+      message: `Propozycja „${dish.name}” ma typ ${PROTEIN_TYPE_PL_LABELS[proteinType]}, ale dla tego slotu dozwolone są wyłącznie dania: ${allowedText || "brak"}.`,
+    };
+  }
+
+  if (proteinType === "MEAT" && constraint.allowedMeatTypes.length > 0) {
+    if (hasOtherDisallowedMeatSpecies(dish)) {
+      return {
+        code: "DISALLOWED_MEAT_TYPE",
+        message: `Propozycja „${dish.name}” zawiera niedozwolony gatunek mięsa. Dozwolone gatunki: ${constraint.allowedMeatLabels.join(", ")}.`,
+      };
+    }
+
+    const detected =
+      dish.meatTypes !== undefined
+        ? [...dish.meatTypes]
+        : classifyDishMeatTypes(dish);
+
+    const disallowedDetected = detected.filter(
+      (mt) => !constraint.allowedMeatTypes.includes(mt),
+    );
+    if (disallowedDetected.length > 0) {
+      const disallowedNames = disallowedDetected
+        .map((mt) => MEAT_TYPE_LABELS[mt])
+        .join(", ");
+      return {
+        code: "DISALLOWED_MEAT_TYPE",
+        message: `Propozycja „${dish.name}” zawiera zakazany gatunek mięsa (${disallowedNames}). Dozwolone gatunki: ${constraint.allowedMeatLabels.join(", ")}.`,
+      };
+    }
+
+    if (options?.requireExplicitAllowedMeatSpecies && detected.length === 0) {
+      return {
+        code: "UNSPECIFIED_MEAT_WHEN_RESTRICTED",
+        message: `Propozycja „${dish.name}” nie wskazuje jednoznacznie dozwolonego gatunku mięsa w nazwie lub składnikach. Użyj jawnie jednego z gatunków: ${constraint.allowedMeatLabels.join(", ")}.`,
+      };
+    }
+  }
+
+  return null;
 }

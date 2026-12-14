@@ -277,3 +277,14 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Wspólny komponent UI i integracja (`src/components/shared/meat-types-selector.tsx`, `src/components/family/family-settings-client.tsx`, `src/components/plan/auto-planner-dialog.tsx`, `src/components/ideas/ideas-client.tsx`):** Pigułki wyboru gatunków z presetem „Podstawowe”, trybem „Dowolne”, spójnością dla diet wege/wegańskich oraz `0%` mięsa.
 - [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md`, `README.md`):** Podbicie wersji do `1.7.0` i aktualizacja dokumentacji.
 - [x] **Weryfikacja końcowa:** `npx prisma validate`, `npx prisma generate`, `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.
+
+---
+
+## Usprawnienia po v1: Utrzymanie warunków planu przy podmianie pojedynczego przepisu (`swap-slot`)
+
+- [x] **Kalkulator ograniczeń slotu, walidator kandydatów i doprecyzowane reguły mięs (`src/lib/ai/meal-plan-protein.ts`, `src/lib/ai/meal-plan-protein.test.ts`):** Dodanie `resolveSlotProteinConstraint()`, `validateDishAgainstSlotConstraint()`, `hasOtherDisallowedMeatSpecies()` (dziczyzna), rozdzielenie ogólnych części drobiu od kurczaka, poprawka odmiany „boczek” i żeberek oraz nowe testy jednostkowe.
+- [x] **Schematy Zod i persystencja konfiguracji Draftu (`src/lib/ai/schemas.ts`, `src/lib/ai/meal-plan-runner.ts`, `src/components/plan/types.ts`):** Rozszerzenie `swapDraftSlotRequestSchema` o `meatPercent`, `meatScope`, `planSlots` i `currentProteinType` oraz zapisywanie `generationConfig` w `AiMealPlanJob.resultJson` (wstecznie kompatybilne).
+- [x] **Utwardzony endpoint podmiany (`src/app/api/ai/meal-plan/swap-slot/route.ts`):** Walidacja sprzeczności wejściowych, spójne filtrowanie `familyDishes` dla `DB_ONLY` i `MIXED`, hierarchia reguł bez sprzeczności w prompcie oraz deterministyczna post-walidacja wyniku z 1 korekcyjnym ponowieniem.
+- [x] **Integracja w podglądzie Draftu (`src/components/plan/auto-planner-dialog.tsx`):** Przekazywanie pełnych warunków planu do `swap-slot`, synchronizacja stanu z `generationConfig` po odzyskaniu Draftu z tła, kontekstowe opcje typu białka per slot oraz podgląd aktywnych gatunków mięsa przy pasku bilansu.
+- [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md`):** Podbicie wersji do `1.7.1` i aktualizacja dokumentacji.
+- [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.
