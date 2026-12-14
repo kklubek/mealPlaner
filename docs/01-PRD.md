@@ -35,7 +35,7 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
 - **US-A2:** Jako zalogowany użytkownik bez rodziny chcę utworzyć nową Rodzinę (otrzymując losowy kod zaproszenia) lub dołączyć do istniejącej Rodziny wpisując kod zaproszenia.
 - **US-A3:** Jako `OWNER` Rodziny chcę skopiować kod zaproszenia dla bliskich oraz zrotować go w dowolnym momencie, aby unieważnić stary kod.
 - **US-A4:** Jako `OWNER` Rodziny chcę pobrać listę aktualnie dostępnych modeli tekstowych z OpenAI, wybrać model (lub podać własne ID modelu) oraz przetestować połączenie z AI, aby nie być przywiązanym do modelu wpisanego na sztywno.
-- **US-A5:** Jako członek Rodziny chcę zapisać domyślne preferencje żywieniowe Rodziny (domyślne diety, domyślną liczbę porcji, domyślny udział mięsa i zakres jego stosowania, preferencję ryb oraz piątek bezmięsny/rybny), aby Auto-Planer AI i Generator Pomysłów AI otwierały się już dopasowane do stylu jedzenia naszego domu.
+- **US-A5:** Jako członek Rodziny chcę zapisać domyślne preferencje żywieniowe Rodziny (domyślne diety, domyślną liczbę porcji, domyślny udział mięsa i zakres jego stosowania, dozwolone rodzaje mięsa, preferencję ryb oraz piątek bezmięsny/rybny), aby Auto-Planer AI i Generator Pomysłów AI otwierały się już dopasowane do stylu jedzenia naszego domu.
 
 #### Szczegółowe wymagania
 1. **Rejestracja i logowanie (tryb „Wiele rodzin na zaproszenie serwera”):**
@@ -57,8 +57,8 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
    - Przycisk **„Testuj połączenie z AI”**, wykonujący krótkie testowe zapytanie do Responses API na aktualnie zapisanym/wskazanym modelu i zwracający czytelny status (sukces z nazwą modelu lub bezpieczny komunikat błędu po polsku).
 4. **Sekcja „Preferencje żywieniowe Rodziny” w zakładce `Rodzina`:**
    - Dostępna do przeglądania i edycji dla wszystkich członków Rodziny (`OWNER` i `MEMBER`).
-   - Pozwala zapisać wspólne ustawienia domyślne Rodziny: `defaultDiets` (domyślne diety), `defaultServings` (domyślna liczba porcji), `defaultMeatPercent` (domyślny udział mięsa `0%–100%`), `defaultMeatScope` (zakres: obiady vs wszystkie posiłki), `defaultFishPreference` (preferencja ryb) oraz `defaultMeatlessOrFishFriday` (piątek bezmięsny/rybny).
-   - Zapisane ustawienia stanowią wartości początkowe przy otwieraniu Auto-Planera AI oraz filtra diet w Generatorze Pomysłów AI (z zachowaniem możliwości jednorazowej zmiany na potrzeby pojedynczego generowania).
+   - Pozwala zapisać wspólne ustawienia domyślne Rodziny: `defaultDiets` (domyślne diety), `defaultServings` (domyślna liczba porcji), `defaultMeatPercent` (domyślny udział mięsa `0%–100%`), `defaultMeatScope` (zakres: obiady vs wszystkie posiłki), `defaultAllowedMeatTypes` (dozwolone rodzaje mięsa: Kurczak, Indyk, Wieprzowina, Wołowina, Kaczka / gęś, Cielęcina, Jagnięcina, Królik lub `Dowolne`), `defaultFishPreference` (preferencja ryb) oraz `defaultMeatlessOrFishFriday` (piątek bezmięsny/rybny).
+   - Zapisane ustawienia stanowią wartości początkowe przy otwieraniu Auto-Planera AI oraz filtra diet i dozwolonych mięs w Generatorze Pomysłów AI (z zachowaniem możliwości jednorazowej zmiany na potrzeby pojedynczego generowania).
 
 ---
 
@@ -121,7 +121,7 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
      - **Poziom skomplikowania (`difficulty`):** `Dowolny` (`ANY`), `Proste` (`EASY`), `Średnie` (`MEDIUM`), `Ambitne` (`ADVANCED`).
      - **Maksymalny czas przygotowania (`maxPrepTimeMinutes`):** 15, 30, 45, 60, 90+ minut lub dowolny.
      - **Sposób przyrządzania (`cookingMethod`):** `Dowolny` (`ANY`), `Jednogarnkowe` (`ONE_POT`), `Z piekarnika` (`OVEN`), `Z patelni` (`PAN`), `Gotowane / na parze` (`BOILED_STEAM`), `Bez gotowania / na zimno` (`NO_COOK`), `Airfryer` (`AIRFRYER`), `Grill` (`GRILL`).
-     - **Typ potrawy (`mealType`):** kategorie potraw lub `Dowolny` (+ opcjonalnie kuchnia i dieta/ograniczenia).
+     - **Typ potrawy (`mealType`):** kategorie potraw lub `Dowolny` (+ opcjonalnie kuchnia, dieta/ograniczenia oraz wspólny filtr **„Dozwolone rodzaje mięsa”** wstępnie wypełniany z preferencji Rodziny i wyłączany przy diecie wegetariańskiej/wegańskiej).
      - **Przełącznik „Bazuj na moich smakach” (`useFamilyTasteProfile`):** gdy włączony, backend pobiera kompaktowy profil potraw zapisanych w bazie Rodziny (nazwy, kategorie, tagi – wyłącznie dla `session.familyId`), na jego podstawie wnioskuje preferencje smakowe i proponuje **nowe** dania (niebędące duplikatami z bazy), które powinny posmakować Rodzinie. Gdy baza potraw Rodziny jest pusta, przełącznik jest nieaktywny z czytelną podpowiedzią w UI.
    - **Wspólny przełącznik (domyślnie WYŁĄCZONY):** **„Szukaj konkretnych przepisów w internecie (Web Search)”**.
 2. **Wynik z OpenAI Responses API (Structured Output):**
@@ -170,8 +170,9 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
    - Sekcja **„Udział mięsa i ryb w planie”**:
      - Szybkie presety udziału mięsa (`0%` Bez mięsa, `30%` Sporadycznie, `50%` Pół na pół, `75%` Głównie mięsne, `100%` Codziennie mięso) oraz suwak `0%–100%` (krok co `5%`) z żywym podglądem przeliczonym na konkretną liczbę dni/posiłków w bieżącym zakresie.
      - Przełącznik zakresu (`meatScope`): **„Dotyczy obiadów”** (`MAIN_ONLY`, domyślnie — gdy slot `MAIN` nie jest wybrany, stosuje się do wszystkich wybranych slotów) vs **„Wszystkich posiłków”** (`ALL_SLOTS`).
+     - Wybór **„Dozwolone rodzaje mięsa”** (`allowedMeatTypes`: `Dowolne`, szybki preset `Podstawowe` [Kurczak, Indyk, Wieprzowina, Wołowina] oraz indywidualne przełączniki dla 8 gatunków: Kurczak, Indyk, Wieprzowina, Wołowina, Kaczka / gęś, Cielęcina, Jagnięcina, Królik), respektowany także przy akcji **„Inna propozycja AI”** (`swap-slot`), z automatyczną klasyfikacją i filtrowaniem potraw w bazie Rodziny oraz twardym zakazem używania niewybranych mięs (w tym wędlin i wywarów).
      - Wybór preferencji ryb (`fishPreference`): **„Bez ryb”** (`NONE`), **„1–2× w tygodniu”** (`OCCASIONAL`), **„Dowolnie”** (`ANY`).
-     - Automatyczne utrzymanie spójności: przy zaznaczeniu diety `Wegetariańska` lub `Wegańska` udział mięsa jest automatycznie ustawiany i blokowany na `0%`, preferencja ryb na `Bez ryb`, a opcja `Piątek bezmięsny / rybny` zostaje ukryta/wyłączona. Przy `100%` mięsa i włączonym piątku bezmięsnym/rybnym piątek jest jawnym wyjątkiem widocznym w podglądzie.
+     - Automatyczne utrzymanie spójności: przy zaznaczeniu diety `Wegetariańska` lub `Wegańska` (lub przy ustawieniu udziału mięsa na `0%`) wybór rodzajów mięsa jest nieaktywny (z zachowaniem zapisanych wartości na przyszłość), a dla diet wege/wegańskich udział mięsa jest automatycznie ustawiany i blokowany na `0%`, preferencja ryb na `Bez ryb`, zaś opcja `Piątek bezmięsny / rybny` zostaje ukryta/wyłączona. Przy `100%` mięsa i włączonym piątku bezmięsnym/rybnym piątek jest jawnym wyjątkiem widocznym w podglądzie.
    - Reguły planowania (przełączniki):
      - *Gotowanie zup i dań jednogarnkowych na 2 dni* (AI planuje tę samą zupę/danie jednogarnkowe na 2 kolejne dni z ustawieniem `isLeftover: true` drugiego dnia).
      - *Piątek bezmięsny / rybny*.
@@ -254,7 +255,7 @@ Aplikacja używa wspólnego layoutu z adaptacyjną nawigacją po zalogowaniu i d
    - Panel generowania nowej listy (3 dni / 7 dni / własny zakres), przełącznik listy aktywnej, formularz szybkiego dodania produktu ręcznie, przycisk „Tryb Sklepu” oraz pogrupowane sekcje działów z dużymi checkboxami.
 7. **`/family` (Rodzina i Ustawienia AI):**
    - Sekcja informacyjna Rodziny (nazwa, kod zaproszenia z kopiowaniem i rotacją dla `OWNER`, lista członków).
-   - Sekcja **„Preferencje żywieniowe Rodziny”** (domyślne diety, porcje, udział mięsa i zakres jego stosowania, preferencja ryb oraz piątek bezmięsny/rybny — dostępna dla członków Rodziny).
+   - Sekcja **„Preferencje żywieniowe Rodziny”** (domyślne diety, porcje, udział mięsa i zakres jego stosowania, dozwolone rodzaje mięsa, preferencja ryb oraz piątek bezmięsny/rybny — dostępna dla członków Rodziny).
    - Sekcja **„Ustawienia AI”** (pobranie listy modeli z OpenAI, wybór z listy lub własne ID modelu, test połączenia z AI).
    - Przycisk wylogowania, informacje o koncie zalogowanego użytkownika oraz sekcja „O aplikacji” z numerem wersji i linkiem do `/changelog`.
 8. **`/changelog` (Historia zmian i wersjonowanie):**

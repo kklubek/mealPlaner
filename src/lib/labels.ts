@@ -5,11 +5,14 @@ import type {
   MealSlot,
   ShoppingCategory,
 } from "@prisma/client";
-import type {
-  DesiredProteinType,
-  FishPreference,
-  MeatScope,
-  ProteinType,
+import {
+  ALL_MEAT_TYPES,
+  MEAT_TYPE_LABELS,
+  type DesiredProteinType,
+  type FishPreference,
+  type MeatScope,
+  type MeatType,
+  type ProteinType,
 } from "@/lib/ai/meal-plan-protein";
 
 export const FAMILY_ROLE_LABELS: Record<FamilyRole, string> = {
@@ -143,3 +146,11 @@ export const DESIRED_PROTEIN_OPTIONS: ReadonlyArray<{
   { value: "FISH", label: "Rybne" },
   { value: "VEGETARIAN", label: "Bezmięsne" },
 ];
+
+export const MEAT_TYPE_OPTIONS: ReadonlyArray<{
+  value: MeatType;
+  label: string;
+}> = ALL_MEAT_TYPES.map((value) => ({
+  value,
+  label: MEAT_TYPE_LABELS[value],
+}));

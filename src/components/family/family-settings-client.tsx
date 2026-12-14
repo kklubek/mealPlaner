@@ -25,7 +25,9 @@ import {
   type FamilyDietaryPreferences,
   type FishPreference,
   type MeatScope,
+  type MeatType,
 } from "@/lib/ai/meal-plan-protein";
+import { MeatTypesSelector } from "@/components/shared/meat-types-selector";
 import { APP_VERSION } from "@/lib/changelog";
 import {
   DIET_OPTIONS,
@@ -143,6 +145,9 @@ export function FamilySettingsClient({
   const [prefMeatlessFriday, setPrefMeatlessFriday] = React.useState(
     initialData.family.preferences.defaultMeatlessOrFishFriday,
   );
+  const [prefAllowedMeatTypes, setPrefAllowedMeatTypes] = React.useState<
+    MeatType[]
+  >(initialData.family.preferences.defaultAllowedMeatTypes);
   const [isSavingPreferences, setIsSavingPreferences] = React.useState(false);
   const [preferencesStatus, setPreferencesStatus] = React.useState<{
     type: "success" | "destructive";
@@ -169,6 +174,7 @@ export function FamilySettingsClient({
       fishPreference: prefFishPreference,
       diets: prefDiets,
       meatlessOrFishFriday: prefMeatlessFriday,
+      allowedMeatTypes: prefAllowedMeatTypes,
     });
     return formatProteinPreviewSummary(guidance);
   }, [
@@ -177,6 +183,7 @@ export function FamilySettingsClient({
     prefFishPreference,
     prefDiets,
     prefMeatlessFriday,
+    prefAllowedMeatTypes,
   ]);
 
   async function handleCopyInviteCode() {
@@ -473,6 +480,7 @@ export function FamilySettingsClient({
       defaultMeatScope: prefMeatScope,
       defaultFishPreference: prefFishPreference,
       defaultMeatlessOrFishFriday: prefMeatlessFriday,
+      defaultAllowedMeatTypes: prefAllowedMeatTypes,
     });
 
     try {
@@ -502,6 +510,7 @@ export function FamilySettingsClient({
       setPrefMeatScope(data.preferences.defaultMeatScope);
       setPrefFishPreference(data.preferences.defaultFishPreference);
       setPrefMeatlessFriday(data.preferences.defaultMeatlessOrFishFriday);
+      setPrefAllowedMeatTypes(data.preferences.defaultAllowedMeatTypes);
 
       setPreferencesStatus({
         type: "success",
@@ -857,6 +866,25 @@ export function FamilySettingsClient({
                     })}
                   </div>
                 </div>
+              </div>
+
+              <div className="pt-1">
+                <MeatTypesSelector
+                  value={prefAllowedMeatTypes}
+                  onChange={setPrefAllowedMeatTypes}
+                  disabled={
+                    isSavingPreferences ||
+                    isPrefStrictVege ||
+                    prefMeatPercent === 0
+                  }
+                  disabledReason={
+                    isPrefStrictVege
+                      ? "Wybór mięs nieaktywny przy diecie wegetariańskiej lub wegańskiej (zapisane preferencje pozostają zachowane)."
+                      : prefMeatPercent === 0
+                        ? "Wybór mięs nieaktywny przy udziale mięsa 0% (zapisane preferencje pozostają zachowane)."
+                        : undefined
+                  }
+                />
               </div>
 
               {isPrefStrictVege ? (

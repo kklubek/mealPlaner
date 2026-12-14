@@ -38,6 +38,7 @@ export async function PATCH(request: Request): Promise<NextResponse> {
         defaultMeatScope: normalized.defaultMeatScope,
         defaultFishPreference: normalized.defaultFishPreference,
         defaultMeatlessOrFishFriday: normalized.defaultMeatlessOrFishFriday,
+        defaultAllowedMeatTypes: normalized.defaultAllowedMeatTypes,
       },
       select: {
         defaultDiets: true,
@@ -46,6 +47,7 @@ export async function PATCH(request: Request): Promise<NextResponse> {
         defaultMeatScope: true,
         defaultFishPreference: true,
         defaultMeatlessOrFishFriday: true,
+        defaultAllowedMeatTypes: true,
       },
     });
 

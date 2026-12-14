@@ -48,6 +48,7 @@ export async function GET(): Promise<NextResponse> {
         defaultMeatScope: true,
         defaultFishPreference: true,
         defaultMeatlessOrFishFriday: true,
+        defaultAllowedMeatTypes: true,
         createdAt: true,
         members: {
           orderBy: { createdAt: "asc" },

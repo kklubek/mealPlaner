@@ -80,6 +80,7 @@ model Family {
   defaultMeatScope           MeatPreferenceScope @default(MAIN_ONLY)
   defaultFishPreference      FishPreference      @default(OCCASIONAL)
   defaultMeatlessOrFishFriday Boolean            @default(false)
+  defaultAllowedMeatTypes    String[]            @default([])
   createdAt                  DateTime            @default(now())
   updatedAt                  DateTime            @updatedAt
 

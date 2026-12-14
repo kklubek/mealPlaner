@@ -31,6 +31,7 @@ export default async function FamilyPage() {
       defaultMeatScope: true,
       defaultFishPreference: true,
       defaultMeatlessOrFishFriday: true,
+      defaultAllowedMeatTypes: true,
       members: {
         orderBy: { createdAt: "asc" },
         select: {

@@ -23,6 +23,7 @@ export default async function IdeasPage() {
       select: {
         defaultDiets: true,
         defaultServings: true,
+        defaultAllowedMeatTypes: true,
       },
     }),
   ]);
@@ -34,6 +35,7 @@ export default async function IdeasPage() {
       familyDishCount={familyDishCount}
       defaultDiets={preferences.defaultDiets}
       defaultServings={preferences.defaultServings}
+      defaultAllowedMeatTypes={preferences.defaultAllowedMeatTypes}
     />
   );
 }

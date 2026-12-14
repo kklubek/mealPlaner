@@ -215,10 +215,22 @@ export const dietSchema = z.enum([
   "KID_FRIENDLY",
 ]);
 
+export const meatTypeSchema = z.enum([
+  "CHICKEN",
+  "TURKEY",
+  "PORK",
+  "BEEF",
+  "DUCK",
+  "VEAL",
+  "LAMB",
+  "RABBIT",
+]);
+
 export const ideasRequestSchema = z.object({
   mode: ideasModeSchema.default("INGREDIENTS"),
   cuisine: z.string().trim().max(60, "Nazwa kuchni jest zbyt długa.").optional().default(""),
   diets: z.array(dietSchema).max(8).optional().default([]),
+  allowedMeatTypes: z.array(meatTypeSchema).max(8).optional().default([]),
   mealType: z.union([dishCategorySchema, z.literal("ANY")]).optional().default("ANY"),
   maxPrepTimeMinutes: z
     .number({ invalid_type_error: "Czas musi być liczbą." })
@@ -370,6 +382,7 @@ export const familyDietaryPreferencesSchema = z.object({
   defaultMeatScope: meatScopeSchema,
   defaultFishPreference: fishPreferenceSchema,
   defaultMeatlessOrFishFriday: z.boolean(),
+  defaultAllowedMeatTypes: z.array(meatTypeSchema).max(8).optional().default([]),
 });
 
 export const weeklyPlanRequestSchema = z.object({
@@ -405,6 +418,7 @@ export const weeklyPlanRequestSchema = z.object({
     .default(50),
   meatScope: meatScopeSchema.optional().default("MAIN_ONLY"),
   fishPreference: fishPreferenceSchema.optional().default("OCCASIONAL"),
+  allowedMeatTypes: z.array(meatTypeSchema).max(8).optional().default([]),
   cookTwoDaysForSoupsAndOnePot: z.boolean().optional().default(true),
   meatlessOrFishFriday: z.boolean().optional().default(false),
   avoidLast14Days: z.boolean().optional().default(true),
@@ -437,6 +451,7 @@ export const swapDraftSlotRequestSchema = z.object({
   diets: z.array(dietSchema).max(8).optional().default([]),
   fishPreference: fishPreferenceSchema.optional().default("OCCASIONAL"),
   desiredProteinType: desiredProteinTypeSchema.optional().default("ANY"),
+  allowedMeatTypes: z.array(meatTypeSchema).max(8).optional().default([]),
   meatlessOrFishFriday: z.boolean().optional().default(false),
   avoidLast14Days: z.boolean().optional().default(true),
   notes: z

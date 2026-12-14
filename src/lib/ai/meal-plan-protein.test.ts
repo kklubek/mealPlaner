@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  ALL_MEAT_TYPES,
+  buildMeatTypesPromptContext,
+  classifyDishMeatTypes,
   classifyDishProteinType,
   computeProteinGuidance,
   formatProteinPreviewSummary,
+  isDishAllowedByMeatTypes,
+  normalizeAllowedMeatTypes,
   normalizeDietaryPreferences,
   resolveDishProteinType,
   summarizeDraftProteinBalance,
@@ -137,6 +142,7 @@ describe("normalizeDietaryPreferences", () => {
       defaultMeatScope: "ALL_SLOTS",
       defaultFishPreference: "ANY",
       defaultMeatlessOrFishFriday: true,
+      defaultAllowedMeatTypes: ["BEEF", "CHICKEN", "CHICKEN"],
     });
 
     assert.deepEqual(normalized, {
@@ -146,6 +152,7 @@ describe("normalizeDietaryPreferences", () => {
       defaultMeatScope: "ALL_SLOTS",
       defaultFishPreference: "NONE",
       defaultMeatlessOrFishFriday: false,
+      defaultAllowedMeatTypes: ["CHICKEN", "BEEF"],
     });
   });
 
@@ -341,5 +348,199 @@ describe("summarizeDraftProteinBalance", () => {
       fish: 0,
       vegetarian: 1,
     });
+  });
+});
+
+describe("normalizeAllowedMeatTypes and buildMeatTypesPromptContext", () => {
+  it("deduplicates, orders canonically, ignores invalid values, and collapses all 8 to []", () => {
+    assert.deepEqual(
+      normalizeAllowedMeatTypes(["BEEF", "INVALID", "CHICKEN", "BEEF", "TURKEY"]),
+      ["CHICKEN", "TURKEY", "BEEF"],
+    );
+    assert.deepEqual(normalizeAllowedMeatTypes([...ALL_MEAT_TYPES]), []);
+    assert.deepEqual(normalizeAllowedMeatTypes([]), []);
+  });
+
+  it("builds allowed and disallowed labels and clears them when disabled", () => {
+    const active = buildMeatTypesPromptContext(["BEEF", "CHICKEN"], false);
+    assert.deepEqual(active.allowedMeatTypes, ["CHICKEN", "BEEF"]);
+    assert.deepEqual(active.allowedMeatLabels, ["Kurczak", "Wołowina"]);
+    assert.equal(active.disallowedMeatLabels.includes("Jagnięcina"), true);
+    assert.equal(active.disallowedMeatLabels.includes("Królik"), true);
+    assert.equal(active.disallowedMeatLabels.includes("Kurczak"), false);
+
+    const disabled = buildMeatTypesPromptContext(["BEEF", "CHICKEN"], true);
+    assert.deepEqual(disabled, {
+      allowedMeatTypes: [],
+      allowedMeatLabels: [],
+      disallowedMeatLabels: [],
+    });
+  });
+});
+
+describe("classifyDishMeatTypes and isDishAllowedByMeatTypes", () => {
+  it("detects all 8 meat species and handles cured poultry without false PORK match", () => {
+    assert.deepEqual(
+      classifyDishMeatTypes({
+        name: "Gulasz z królika",
+        ingredients: [{ name: "Comber z królika" }],
+      }),
+      ["RABBIT"],
+    );
+    assert.deepEqual(
+      classifyDishMeatTypes({
+        name: "Jagnięcina duszona",
+        ingredients: [{ name: "Łopatka jagnięca" }],
+      }),
+      ["LAMB"],
+    );
+    assert.deepEqual(
+      classifyDishMeatTypes({
+        name: "Sznycel cielęcy",
+        ingredients: [{ name: "Sznycel z cielęciny" }],
+      }),
+      ["VEAL"],
+    );
+    assert.deepEqual(
+      classifyDishMeatTypes({
+        name: "Pierś z kaczki",
+        ingredients: [{ name: "Pierś z kaczki" }],
+      }),
+      ["DUCK"],
+    );
+    assert.deepEqual(
+      classifyDishMeatTypes({
+        name: "Kanapki z szynką z indyka",
+        ingredients: [{ name: "Szynka z indyka" }],
+      }),
+      ["TURKEY"],
+    );
+    assert.deepEqual(
+      classifyDishMeatTypes({
+        name: "Parówki drobiowe",
+        ingredients: [{ name: "Parówki z kurczaka" }],
+      }),
+      ["CHICKEN"],
+    );
+    assert.deepEqual(
+      classifyDishMeatTypes({
+        name: "Chili con carne",
+        ingredients: [
+          { name: "Wołowina mielona" },
+          { name: "Boczek wędzony" },
+        ],
+      }),
+      ["PORK", "BEEF"],
+    );
+    assert.deepEqual(
+      classifyDishMeatTypes({
+        name: "Kotlety sojowe z indyczką (zamiennik)",
+        ingredients: [{ name: "Kotlety sojowe" }],
+        tags: ["wegańskie"],
+      }),
+      [],
+    );
+  });
+
+  it("filters meat dishes against allowedMeatTypes while keeping veg/fish/unspecified", () => {
+    const allowed = ["CHICKEN", "TURKEY", "BEEF"] as const;
+
+    assert.equal(
+      isDishAllowedByMeatTypes(
+        { name: "Kurczak curry", ingredients: [{ name: "Pierś z kurczaka" }] },
+        allowed,
+      ),
+      true,
+    );
+    assert.equal(
+      isDishAllowedByMeatTypes(
+        { name: "Tagine z jagnięciny", ingredients: [{ name: "Jagnięcina" }] },
+        allowed,
+      ),
+      false,
+    );
+    assert.equal(
+      isDishAllowedByMeatTypes(
+        {
+          name: "Chili z wołowiną i boczkiem",
+          ingredients: [{ name: "Wołowina mielona" }, { name: "Boczek" }],
+        },
+        allowed,
+      ),
+      false,
+    );
+    assert.equal(
+      isDishAllowedByMeatTypes(
+        {
+          name: "Pieczony łosoś",
+          proteinType: "FISH",
+          ingredients: [{ name: "Łosoś" }],
+        },
+        allowed,
+      ),
+      true,
+    );
+    assert.equal(
+      isDishAllowedByMeatTypes(
+        {
+          name: "Zupa na bulionie mięsnym",
+          proteinType: "MEAT",
+          ingredients: [{ name: "Bulion mięsny" }],
+        },
+        allowed,
+      ),
+      true,
+    );
+    assert.equal(
+      isDishAllowedByMeatTypes(
+        { name: "Gulasz z królika", ingredients: [{ name: "Królik" }] },
+        [],
+      ),
+      true,
+    );
+  });
+
+  it("propagates allowedMeatTypes into computeProteinGuidance and formatProteinPreviewSummary", () => {
+    const guidance = computeProteinGuidance({
+      targetDates: ["2026-12-07", "2026-12-08"],
+      slots: ["MAIN"],
+      meatPercent: 50,
+      meatScope: "MAIN_ONLY",
+      fishPreference: "NONE",
+      diets: ["STANDARD"],
+      meatlessOrFishFriday: false,
+      allowedMeatTypes: ["CHICKEN", "BEEF"],
+    });
+
+    assert.deepEqual(guidance.allowedMeatTypes, ["CHICKEN", "BEEF"]);
+    assert.deepEqual(guidance.allowedMeatLabels, ["Kurczak", "Wołowina"]);
+    assert.equal(
+      formatProteinPreviewSummary(guidance).includes("(mięso: Kurczak, Wołowina)"),
+      true,
+    );
+
+    const zeroMeat = computeProteinGuidance({
+      targetDates: ["2026-12-07"],
+      slots: ["MAIN"],
+      meatPercent: 0,
+      meatScope: "MAIN_ONLY",
+      fishPreference: "NONE",
+      diets: ["STANDARD"],
+      meatlessOrFishFriday: false,
+      allowedMeatTypes: ["CHICKEN"],
+    });
+    assert.deepEqual(zeroMeat.allowedMeatTypes, []);
+
+    const vegan = computeProteinGuidance({
+      targetDates: ["2026-12-07"],
+      slots: ["MAIN"],
+      meatPercent: 100,
+      meatScope: "MAIN_ONLY",
+      fishPreference: "ANY",
+      diets: ["VEGAN"],
+      meatlessOrFishFriday: false,
+      allowedMeatTypes: ["CHICKEN"],
+    });
+    assert.deepEqual(vegan.allowedMeatTypes, []);
   });
 });

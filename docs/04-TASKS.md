@@ -265,3 +265,15 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Testy jednostkowe (`src/lib/ai/meal-plan-diversity.test.ts`, `src/lib/ai/responses.test.ts`):** Pokrycie `shuffleArray`, `buildRejectedDraftDishesContext`, `pickMealPlanDiversityProfile`, `pickSlotDiversityCue` oraz obsługi/fallbacku `temperature`.
 - [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md`):** Podbicie wersji do `1.6.1`, wpis w changelogu oraz aktualizacja architektury i ADR-015.
 - [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.
+
+---
+
+## Usprawnienia po v1: Ograniczenie dozwolonych rodzajów mięsa
+
+- [x] **Specyfikacja i baza danych (`docs/01-PRD.md`, `prisma/schema.prisma`, `prisma/migrations/20261214000000_family_allowed_meat_types/migration.sql`):** Dodanie `Family.defaultAllowedMeatTypes` (`String[]`, domyślnie `[]` = Dowolne) wraz z migracją SQL oraz walidacją/generacją klienta Prisma.
+- [x] **Klasyfikacja gatunków mięsa i domena białek (`src/lib/ai/meal-plan-protein.ts`, `src/lib/ai/meal-plan-protein.test.ts`):** Typy `MeatType` (8 gatunków), preset `COMMON_MEAT_TYPES`, `normalizeAllowedMeatTypes`, `classifyDishMeatTypes`, `isDishAllowedByMeatTypes`, `buildMeatTypesPromptContext`, rozszerzenie `computeProteinGuidance` i `formatProteinPreviewSummary` oraz testy jednostkowe.
+- [x] **Etykiety, schematy Zod, API i strony serwerowe (`src/lib/labels.ts`, `src/lib/ai/schemas.ts`, `src/app/api/family/route.ts`, `src/app/api/family/preferences/route.ts`, `src/app/(dashboard)/family/page.tsx`, `src/app/(dashboard)/plan/page.tsx`, `src/app/(dashboard)/ideas/page.tsx`):** Walidacja i zapis `defaultAllowedMeatTypes` oraz przekazywanie `allowedMeatTypes` w żądaniach AI.
+- [x] **Warstwa AI (`src/lib/ai/meal-plan-runner.ts`, `src/app/api/ai/meal-plan/swap-slot/route.ts`, `src/lib/ai/ideas-runner.ts`):** Filtrowanie potraw z bazy Rodziny oraz twarde reguły wykluczeń gatunków mięsa (w tym wędlin i wywarów) w Auto-Planerze, podmianie pojedynczego slotu i Generatorze Pomysłów AI.
+- [x] **Wspólny komponent UI i integracja (`src/components/shared/meat-types-selector.tsx`, `src/components/family/family-settings-client.tsx`, `src/components/plan/auto-planner-dialog.tsx`, `src/components/ideas/ideas-client.tsx`):** Pigułki wyboru gatunków z presetem „Podstawowe”, trybem „Dowolne”, spójnością dla diet wege/wegańskich oraz `0%` mięsa.
+- [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md`, `README.md`):** Podbicie wersji do `1.7.0` i aktualizacja dokumentacji.
+- [x] **Weryfikacja końcowa:** `npx prisma validate`, `npx prisma generate`, `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.

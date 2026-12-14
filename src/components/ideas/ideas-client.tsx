@@ -21,6 +21,12 @@ import {
   Wand2,
 } from "lucide-react";
 import {
+  isVegetarianOrVeganDiets,
+  MEAT_TYPE_LABELS,
+  type MeatType,
+} from "@/lib/ai/meal-plan-protein";
+import { MeatTypesSelector } from "@/components/shared/meat-types-selector";
+import {
   COOKING_METHOD_OPTIONS,
   DIET_OPTIONS,
   DIFFICULTY_OPTIONS,
@@ -150,15 +156,20 @@ export function IdeasClient({
   familyDishCount,
   defaultDiets,
   defaultServings,
+  defaultAllowedMeatTypes = [],
 }: {
   familyDishCount: number;
   defaultDiets: readonly string[];
   defaultServings: number;
+  defaultAllowedMeatTypes?: readonly MeatType[];
 }) {
   const [mode, setMode] = React.useState<IdeasMode>("INGREDIENTS");
   const [cuisine, setCuisine] = React.useState("");
   const [diets, setDiets] = React.useState<string[]>(() =>
     defaultDiets.length > 0 ? [...defaultDiets] : ["STANDARD"],
+  );
+  const [allowedMeatTypes, setAllowedMeatTypes] = React.useState<MeatType[]>(
+    () => [...defaultAllowedMeatTypes],
   );
   const [mealType, setMealType] = React.useState<string>("ANY");
   const [maxPrepTime, setMaxPrepTime] = React.useState<string>("");
@@ -195,6 +206,8 @@ export function IdeasClient({
   );
   const [isAddingToCalendar, setIsAddingToCalendar] = React.useState(false);
   const [calendarSuccess, setCalendarSuccess] = React.useState<string | null>(null);
+
+  const isStrictVege = isVegetarianOrVeganDiets(diets);
 
   function toggleDiet(value: string) {
     setDiets((prev) => {
@@ -381,6 +394,7 @@ export function IdeasClient({
           mode,
           cuisine: cuisine.trim(),
           diets,
+          allowedMeatTypes: isStrictVege ? [] : allowedMeatTypes,
           mealType,
           maxPrepTimeMinutes: maxPrepTime ? Number.parseInt(maxPrepTime, 10) : null,
           ingredientsOrCraving:
@@ -566,8 +580,13 @@ export function IdeasClient({
     if (cuisine) {
       parts.push(`kuchnia ${cuisine.toLowerCase()}`);
     }
+    if (!isStrictVege && allowedMeatTypes.length > 0) {
+      parts.push(
+        `mięso: ${allowedMeatTypes.map((mt) => MEAT_TYPE_LABELS[mt]).join(", ")}`,
+      );
+    }
     return parts;
-  }, [mode, mealType, maxPrepTime, cuisine]);
+  }, [mode, mealType, maxPrepTime, cuisine, isStrictVege, allowedMeatTypes]);
 
   return (
     <div className="space-y-6">
@@ -820,6 +839,17 @@ export function IdeasClient({
                 })}
               </div>
             </div>
+
+            <MeatTypesSelector
+              value={allowedMeatTypes}
+              onChange={setAllowedMeatTypes}
+              disabled={isLoading || isStrictVege}
+              disabledReason={
+                isStrictVege
+                  ? "Wyłączone przy diecie wegetariańskiej lub wegańskiej (zapisane preferencje pozostają zachowane)."
+                  : undefined
+              }
+            />
 
             <div className="flex items-start justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface-subtle)]/70 p-4">
               <div className="space-y-1">

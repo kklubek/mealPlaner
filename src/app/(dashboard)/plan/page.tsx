@@ -42,6 +42,7 @@ export default async function PlanPage() {
         defaultMeatScope: true,
         defaultFishPreference: true,
         defaultMeatlessOrFishFriday: true,
+        defaultAllowedMeatTypes: true,
       },
     }),
     prisma.mealPlanEntry.findMany({

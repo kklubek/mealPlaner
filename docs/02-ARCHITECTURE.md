@@ -34,7 +34,9 @@ mealPlaner/
 │       │   └── migration.sql
 │       ├── 20261203000000_ai_ideas_jobs/
 │       │   └── migration.sql
-│       └── 20261207000000_family_diet_preferences/
+│       ├── 20261207000000_family_diet_preferences/
+│       │   └── migration.sql
+│       └── 20261214000000_family_allowed_meat_types/
 │           └── migration.sql
 ├── public/
 │   ├── manifest.json
@@ -114,7 +116,8 @@ mealPlaner/
 │   │   ├── ideas/
 │   │   ├── plan/
 │   │   ├── shopping/
-│   │   └── family/
+│   │   ├── family/
+│   │   └── shared/                    # Współdzielone kontrolki domenowe (MeatTypesSelector)
 │   └── lib/
 │       ├── prisma.ts                  # Singleton PrismaClient
 │       ├── env.ts                     # Walidacja zmiennych środowiskowych przez zod
@@ -134,7 +137,7 @@ mealPlaner/
 │       │   ├── ideas-runner.ts        # Wykonanie zadań Generatora Pomysłów w tle + wygaszanie + walidacja wyniku
 │       │   ├── meal-plan-diversity.ts # Ekstrakcja składników, recentMeals, adaptacyjny MIXED, normalizacja nowości
 │       │   ├── meal-plan-diversity.test.ts # Testy jednostkowe logiki różnorodności (node --test)
-│       │   ├── meal-plan-protein.ts   # Klasyfikacja potraw (MEAT/FISH/VEGETARIAN) i kalkulator bilansu białek
+│       │   ├── meal-plan-protein.ts   # Klasyfikacja potraw (MEAT/FISH/VEGETARIAN + 8 gatunków mięsa), filtr mięs i kalkulator bilansu białek
 │       │   ├── meal-plan-protein.test.ts # Testy jednostkowe modułu bilansu białek (node --test)
 │       │   ├── meal-plan-runner.ts    # Wykonanie zadań Auto-Planera w tle + wygaszanie + parseStoredDraft
 │       │   ├── recipe-instructions.ts # Rozwijanie szczegółowych przepisów krok po kroku wyłącznie z istniejących składników
@@ -250,6 +253,7 @@ model Family {
   defaultMeatScope           MeatPreferenceScope @default(MAIN_ONLY)
   defaultFishPreference      FishPreference      @default(OCCASIONAL)
   defaultMeatlessOrFishFriday Boolean            @default(false)
+  defaultAllowedMeatTypes    String[]            @default([])
   createdAt                  DateTime            @default(now())
   updatedAt                  DateTime            @updatedAt
 
@@ -415,7 +419,7 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 | `/api/family/create` | `POST` | Sesja (`familyId == null`) | Tak (IP + User) | Utworzenie nowej Rodziny (wymaga `accessCode`, gdy ustawiono `REGISTRATION_ACCESS_CODE`) z losowym `inviteCode` i rolą `OWNER` |
 | `/api/family/join` | `POST` | Sesja (`familyId == null`) | Tak (IP + User) | Dołączenie do Rodziny po `inviteCode` z rolą `MEMBER` |
 | `/api/family` | `GET`, `PATCH` | Sesja + Rodzina (`PATCH`: `OWNER`) | Standardowy | Pobranie danych Rodziny/członków/preferencji; aktualizacja nazwy lub `aiModel` |
-| `/api/family/preferences` | `PATCH` | Sesja + Rodzina (`OWNER`/`MEMBER`) | Standardowy | Aktualizacja domyślnych preferencji żywieniowych Rodziny (`defaultDiets`, `defaultServings`, `defaultMeatPercent`, `defaultMeatScope`, `defaultFishPreference`, `defaultMeatlessOrFishFriday`) |
+| `/api/family/preferences` | `PATCH` | Sesja + Rodzina (`OWNER`/`MEMBER`) | Standardowy | Aktualizacja domyślnych preferencji żywieniowych Rodziny (`defaultDiets`, `defaultServings`, `defaultMeatPercent`, `defaultMeatScope`, `defaultAllowedMeatTypes`, `defaultFishPreference`, `defaultMeatlessOrFishFriday`) |
 | `/api/family/invite/rotate` | `POST` | `OWNER` | Tak (User) | Wygenerowanie nowego kryptograficznie losowego `inviteCode` |
 | `/api/family/members/[userId]` | `DELETE` | `OWNER` (lub `self` dla `MEMBER`) | Standardowy | Usunięcie członka z Rodziny lub opuszczenie Rodziny |
 | `/api/ai/models` | `GET` | `OWNER` | Tak (Family) | Pobranie listy modeli przez `openai.models.list()`, filtracja i sortowanie |
@@ -474,12 +478,13 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 ### Profil smaków Rodziny i wykluczenia w Generatorze Pomysłów (`POST /api/ai/ideas`)
 - W trybie `TASTE_DISCOVERY` przy włączonym `useFamilyTasteProfile: true` backend pobiera z bazy kompaktową listę zapisanych potraw tej Rodziny (`where: { familyId: session.familyId }`, limit maks. 80 rekordów: `name`, `category`, `tags`) i przekazuje ją w `input` do Responses API, instruując model w `instructions`, aby wydedukował profil smakowy i zaproponował **nowe** potrawy niebędące duplikatami tej listy (wraz z polem `matchReason`).
 - Przy akcji **„Wyszukaj inne”** klient przesyła w żądaniu tablicę `excludeTitles` (maks. 30 tytułów z bieżącej sesji wyszukiwania, po maks. 120 znaków każdy). Backend przekazuje ją w `input`, aby model zwrócił 5 innych, niepowtarzających się propozycji.
+- Generator obsługuje również opcjonalny filtr dozwolonych rodzajów mięsa (`allowedMeatTypes`, wstępnie ładowany z preferencji Rodziny i wyłączany przy dietach wegetariańskich/wegańskich), przekazując do `input` listy `allowedMeatTypes` i `disallowedMeatTypes` z `buildMeatTypesPromptContext()`.
 
 ### Deduplikacja `newDishes`, kontekst różnorodności, wykonanie w tle i podmiana slotów w Auto-Planerze
 - `POST /api/ai/meal-plan` tworzy w PostgreSQL rekord `AiMealPlanJob` (`status: PENDING`, przypisany do `session.familyId`), zleca wykonanie `executeMealPlanJob()` w tle przez `after()` z `next/server` i natychmiast zwraca `202 Accepted` z `jobId` (lub `409` z `activeJobId`, jeśli dla Rodziny trwa już inne generowanie).
-- `fetchFamilyPlanningContext()` i `fetchRecentDraftDishes()` w `src/lib/ai/meal-plan-runner.ts` oraz helpery z `src/lib/ai/meal-plan-diversity.ts` i `src/lib/ai/meal-plan-protein.ts` pobierają kompaktową listę potraw Rodziny (wraz z `keyIngredients` oraz automatycznie wyliczoną klasyfikacją `proteinType`: `MEAT` / `FISH` / `VEGETARIAN`), pełną historię posiłków z ostatnich 14 dni i sąsiednich dni (`recentMeals`, obejmującą zarówno `Dish`, jak i `customTitle`), a także kontekst ostatnich ukończonych szkiców z ostatnich 6 godzin (`rejectedDraftDishes` z głównymi składnikami i typem białka). Lista `familyDishes` jest tasowana i filtrowana względem `excludeTitles` (w `MIXED` zawsze, w `DB_ONLY` gdy wystarcza innych pozycji), do `input` trafia losowy profil inspiracji `diversityProfile` (`pickMealPlanDiversityProfile`), dla trybu `MIXED` funkcja `computeMixingGuidance()` adaptacyjnie wylicza udział bazy i nowości AI względem liczby świeżych potraw w bazie, `computeProteinGuidance()` przelicza udział mięsa, zakres, ryby i piątek na cele liczbowe, a przy regeneracji wywołanie przekazuje `temperature: 1.05` (z automatycznym fallbackiem kompatybilności w `responses.ts`).
+- `fetchFamilyPlanningContext()` i `fetchRecentDraftDishes()` w `src/lib/ai/meal-plan-runner.ts` oraz helpery z `src/lib/ai/meal-plan-diversity.ts` i `src/lib/ai/meal-plan-protein.ts` pobierają kompaktową listę potraw Rodziny (wraz z `keyIngredients` oraz automatycznie wyliczoną klasyfikacją `proteinType`: `MEAT` / `FISH` / `VEGETARIAN` oraz gatunków mięsa `meatTypes`), pełną historię posiłków z ostatnich 14 dni i sąsiednich dni (`recentMeals`, obejmującą zarówno `Dish`, jak i `customTitle`), a także kontekst ostatnich ukończonych szkiców z ostatnich 6 godzin (`rejectedDraftDishes` z głównymi składnikami i typem białka). Lista `familyDishes` jest filtrowana względem `allowedMeatTypes` (w `MIXED` zawsze, w `DB_ONLY` gdy wystarcza pasujących dań) oraz `excludeTitles` i tasowana, do `input` trafia losowy profil inspiracji `diversityProfile` (`pickMealPlanDiversityProfile`), dla trybu `MIXED` funkcja `computeMixingGuidance()` adaptacyjnie wylicza udział bazy i nowości AI względem liczby świeżych potraw w bazie, `computeProteinGuidance()` przelicza udział mięsa, zakres, dozwolone gatunki mięsa (`allowedMeatLabels` / `disallowedMeatLabels`), ryby i piątek na cele liczbowe, a przy regeneracji wywołanie przekazuje `temperature: 1.05` (z automatycznym fallbackiem kompatybilności w `responses.ts`).
 - `executeMealPlanJob()` używa schematu ze zdeduplikowaną tablicą `newDishes` (każda unikalna nowa potrawa ma `tempKey`, a wpisy w `entries` wskazują `newDishKey`, dzięki czemu dania gotowane na 2 dni nie powielają składników i instrukcji w wyjściu JSON), wylicza budżet tokenów przez `computeMealPlanOutputBudget()` (`8000–16000` w 1. próbie z trybem `COMPACT` dla większych planów i automatycznym ponowieniem w trybie `ULTRA_COMPACT` do `32000` z `reasoning.effort = "low"` przy wykryciu `reasoning_tokens` oraz bezpiecznym fallbackiem dla `400`), a wynik lub komunikat błędu zapisuje w `AiMealPlanJob` (z wygaszaniem przeterminowanych zadań po 4 minutach).
-- `POST /api/ai/meal-plan/swap-slot` umożliwia wygenerowanie pojedynczej alternatywy AI dla wybranego slotu w Drafcie (`aiSwapSlotOutputSchema`) z uwzględnieniem reszty Draftu (`otherDraftDishes`), `recentMeals`, `excludeTitles`, wskazówki `diversityCue`, tasowania/filtrowania `familyDishes`, podniesionej `temperature` (z fallbackiem) i ścisłą walidacją przynależności `dishId` do `session.familyId`.
+- `POST /api/ai/meal-plan/swap-slot` umożliwia wygenerowanie pojedynczej alternatywy AI dla wybranego slotu w Drafcie (`aiSwapSlotOutputSchema`) z uwzględnieniem reszty Draftu (`otherDraftDishes`), `recentMeals`, `excludeTitles`, ograniczeń gatunków mięsa (`allowedMeatTypes` / `disallowedMeatTypes`), wskazówki `diversityCue`, tasowania/filtrowania `familyDishes`, podniesionej `temperature` (z fallbackiem) i ścisłą walidacją przynależności `dishId` do `session.familyId`.
 - Klient (`AutoPlannerDialog`) zapisuje `jobId` w `sessionStorage`, odpytuje `GET /api/ai/meal-plan/[jobId]` (`Cache-Control: no-store`) co 2,5 s oraz natychmiast po zdarzeniach `visibilitychange`, `focus` i `online`, zachowuje historię odrzuconych tytułów także po powrocie do konfiguracji i podmianach pojedynczych slotów (z opcją ręcznego wyczyszczenia przed wygenerowaniem) oraz udostępnia akcje **„Wylosuj inny wariant”** i **„Inna propozycja AI”** (z kaskadową aktualizacją dnia 2 dla dań 2-dniowych).
 - Gdy w oknie Draftu użytkownik włączy opcjonalny przełącznik `expandNewDishInstructions`, `POST /api/meal-plans/commit-draft` (przed uruchomieniem transakcji Prisma i po sprawdzeniu limitów `AI_BURST` / `AI_HOURLY`) równolegle wywołuje `expandUniqueDishInstructions()` z `src/lib/ai/recipe-instructions.ts` (pula max 4 współbieżnych zapytań, budżet czasu 75 s, limit 25 potraw) wyłącznie na bazie istniejących składników każdej nowej potrawy (bez modyfikacji składników, porcji czy czasu), z bezpiecznym fallbackiem do podstawowego opisu z Draftu w razie błędu lub przekroczenia budżetu.
 

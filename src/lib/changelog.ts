@@ -14,6 +14,17 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: "1.7.0",
+    date: "2026-12-14",
+    title: "Ograniczenie dozwolonych rodzajów mięsa w planie i pomysłach AI",
+    summary:
+      "Możesz teraz ograniczyć rodzaje mięsa (np. wykluczyć jagnięcinę, królika czy cielęcinę i zostawić tylko podstawowe gatunki) zarówno w domyślnych preferencjach Rodziny, jak i bezpośrednio w Auto-Planerze oraz Generatorze Pomysłów AI.",
+    added: [
+      "Wybór dozwolonych gatunków mięsa („Dowolne”, szybki preset „Podstawowe”: Kurczak, Indyk, Wieprzowina, Wołowina oraz indywidualne przełączniki dla 8 rodzajów mięsa) zapisywany w Preferencjach żywieniowych Rodziny (/family) i ładowany domyślnie w Auto-Planerze AI oraz Generatorze Pomysłów AI.",
+      "Automatyczna klasyfikacja i filtrowanie istniejących potraw w bazie Rodziny po gatunkach mięsa oraz ścisłe respektowanie wykluczeń (łącznie z wędlinami i wywarami) przy generowaniu planu, podmianie pojedynczego slotu (swap-slot) i wyszukiwaniu pomysłów.",
+    ],
+  },
+  {
     version: "1.6.1",
     date: "2026-12-12",
     title: "Większa różnorodność ponownych generacji w Auto-Planerze AI",

@@ -23,7 +23,9 @@ import {
   type FamilyDietaryPreferences,
   type FishPreference,
   type MeatScope,
+  type MeatType,
 } from "@/lib/ai/meal-plan-protein";
+import { MeatTypesSelector } from "@/components/shared/meat-types-selector";
 import {
   addDays,
   formatPolishDayMonth,
@@ -217,6 +219,9 @@ export function AutoPlannerDialog({
   );
   const [fishPreference, setFishPreference] = React.useState<FishPreference>(
     familyPreferences.defaultFishPreference,
+  );
+  const [allowedMeatTypes, setAllowedMeatTypes] = React.useState<MeatType[]>(
+    familyPreferences.defaultAllowedMeatTypes,
   );
   const [cookTwoDays, setCookTwoDays] = React.useState(true);
   const [meatlessFriday, setMeatlessFriday] = React.useState(
@@ -709,6 +714,7 @@ export function AutoPlannerDialog({
       fishPreference,
       diets,
       meatlessOrFishFriday: meatlessFriday,
+      allowedMeatTypes,
     });
     return formatProteinPreviewSummary(guidance);
   }, [
@@ -721,6 +727,7 @@ export function AutoPlannerDialog({
     fishPreference,
     diets,
     meatlessFriday,
+    allowedMeatTypes,
   ]);
 
   async function startMealPlanGeneration(
@@ -759,6 +766,7 @@ export function AutoPlannerDialog({
           meatPercent: isStrictVege ? 0 : meatPercent,
           meatScope,
           fishPreference: isStrictVege ? "NONE" : fishPreference,
+          allowedMeatTypes: isStrictVege || meatPercent === 0 ? [] : allowedMeatTypes,
           cookTwoDaysForSoupsAndOnePot: cookTwoDays,
           meatlessOrFishFriday: isStrictVege ? false : meatlessFriday,
           avoidLast14Days,
@@ -855,6 +863,7 @@ export function AutoPlannerDialog({
           diets,
           fishPreference: isStrictVege ? "NONE" : fishPreference,
           desiredProteinType: slotDesiredProtein[entry.draftKey] ?? "ANY",
+          allowedMeatTypes: isStrictVege || meatPercent === 0 ? [] : allowedMeatTypes,
           meatlessOrFishFriday: isStrictVege ? false : meatlessFriday,
           avoidLast14Days,
           notes: notes.trim(),
@@ -1263,6 +1272,22 @@ export function AutoPlannerDialog({
                 })}
               </div>
             </div>
+
+            <div className="pt-1">
+              <MeatTypesSelector
+                compact
+                value={allowedMeatTypes}
+                onChange={setAllowedMeatTypes}
+                disabled={isGenerating || isStrictVege || meatPercent === 0}
+                disabledReason={
+                  isStrictVege
+                    ? "Wyłączone przy diecie wegetariańskiej lub wegańskiej."
+                    : meatPercent === 0
+                      ? "Wyłączone przy udziale mięsa 0%."
+                      : undefined
+                }
+              />
+            </div>
           </div>
 
           <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/35 p-3.5">
@@ -1363,6 +1388,22 @@ export function AutoPlannerDialog({
                   })}
                 </div>
               </div>
+            </div>
+
+            <div className="pt-1">
+              <MeatTypesSelector
+                compact
+                value={allowedMeatTypes}
+                onChange={setAllowedMeatTypes}
+                disabled={isGenerating || isStrictVege || meatPercent === 0}
+                disabledReason={
+                  isStrictVege
+                    ? "Wyłączone przy diecie wegetariańskiej lub wegańskiej."
+                    : meatPercent === 0
+                      ? "Wyłączone przy udziale mięsa 0%."
+                      : undefined
+                }
+              />
             </div>
           </div>
 

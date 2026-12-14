@@ -2,6 +2,13 @@
 
 Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
 
+## [1.7.0] - 2026-12-14
+
+### Nowości
+- **Ograniczenie dozwolonych rodzajów mięsa (`Kurczak`, `Indyk`, `Wieprzowina`, `Wołowina`, `Kaczka / gęś`, `Cielęcina`, `Jagnięcina`, `Królik`):**
+  - Dodano wielokrotny wybór dozwolonych gatunków mięsa (`Dowolne`, szybki preset `Podstawowe` [Kurczak, Indyk, Wieprzowina, Wołowina] oraz 8 przełączników gatunków) w ustawieniach **Preferencji żywieniowych Rodziny** (`/family`, pole `Family.defaultAllowedMeatTypes` w PostgreSQL), **Auto-Planerze AI** (`/plan`), **podmianie pojedynczego slotu** (`POST /api/ai/meal-plan/swap-slot`) oraz **Generatorze Pomysłów AI** (`/ideas`).
+  - Rozbudowano moduł `src/lib/ai/meal-plan-protein.ts` o automatyczną klasyfikację gatunków mięsa (`classifyDishMeatTypes`) oraz filtrowanie istniejących potraw z bazy Rodziny (`isDishAllowedByMeatTypes`) w trybach `MIXED` i `DB_ONLY`, a także przekazano twarde zakazy niewybranych mięs (w tym wędlin i wywarów) do promptów AI.
+
 ## [1.6.1] - 2026-12-12
 
 ### Ulepszenia
