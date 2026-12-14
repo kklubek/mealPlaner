@@ -1272,22 +1272,6 @@ export function AutoPlannerDialog({
                 })}
               </div>
             </div>
-
-            <div className="pt-1">
-              <MeatTypesSelector
-                compact
-                value={allowedMeatTypes}
-                onChange={setAllowedMeatTypes}
-                disabled={isGenerating || isStrictVege || meatPercent === 0}
-                disabledReason={
-                  isStrictVege
-                    ? "Wyłączone przy diecie wegetariańskiej lub wegańskiej."
-                    : meatPercent === 0
-                      ? "Wyłączone przy udziale mięsa 0%."
-                      : undefined
-                }
-              />
-            </div>
           </div>
 
           <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/35 p-3.5">
