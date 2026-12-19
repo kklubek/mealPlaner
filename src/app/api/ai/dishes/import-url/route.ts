@@ -84,7 +84,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const { model } = await resolveAiModel(session.familyId);
-    const client = getOpenAiClient(session.familyId, { timeoutMs: 60_000 });
+    const client = await getOpenAiClient(session.familyId, { timeoutMs: 60_000 });
 
     const fetched = await safeFetchPublicWebPage(parsedRequest.data.url);
     const source = extractRecipeSourceFromHtml(fetched.html, fetched.finalUrl);
@@ -240,7 +240,9 @@ export async function POST(request: Request): Promise<NextResponse> {
         `[AI] Błąd OpenAI API (status=${error.status ?? "unknown"}) przy imporcie przepisu z URL.`,
       );
       return apiError(
-        "Nie udało się przetworzyć przepisu ze strony przez OpenAI. Sprawdź model w Ustawieniach AI.",
+        error.status === 401
+          ? "Klucz API OpenAI został odrzucony (401). Sprawdź klucz w zakładce Rodzina → Ustawienia AI."
+          : "Nie udało się przetworzyć przepisu ze strony przez OpenAI. Sprawdź model w Ustawieniach AI.",
         502,
       );
     }

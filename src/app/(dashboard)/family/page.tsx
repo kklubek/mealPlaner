@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireFamilySession } from "@/lib/auth";
+import { buildFamilyAiKeySummary } from "@/lib/ai/client";
 import { normalizeDietaryPreferences } from "@/lib/ai/meal-plan-protein";
 import { getDefaultOpenAiModel } from "@/lib/env";
 import { prisma } from "@/lib/prisma";
@@ -25,6 +26,9 @@ export default async function FamilyPage() {
       name: true,
       inviteCode: true,
       aiModel: true,
+      openAiApiKeyEncrypted: true,
+      openAiApiKeyLast4: true,
+      openAiApiKeyUpdatedAt: true,
       defaultDiets: true,
       defaultServings: true,
       defaultMeatPercent: true,
@@ -50,6 +54,12 @@ export default async function FamilyPage() {
   }
 
   const defaultAiModel = getDefaultOpenAiModel();
+  const aiKey = buildFamilyAiKeySummary({
+    hasEncryptedCustomKey: Boolean(family.openAiApiKeyEncrypted),
+    customKeyLast4: family.openAiApiKeyLast4,
+    customKeyUpdatedAt: family.openAiApiKeyUpdatedAt,
+    isOwner: session.role === "OWNER",
+  });
   const initialData: FamilySettingsInitialData = {
     family: {
       id: family.id,
@@ -58,6 +68,7 @@ export default async function FamilyPage() {
       aiModel: family.aiModel,
       defaultAiModel,
       effectiveAiModel: family.aiModel || defaultAiModel || null,
+      aiKey,
       preferences: normalizeDietaryPreferences(family),
       members: family.members.map((member) => ({
         id: member.id,

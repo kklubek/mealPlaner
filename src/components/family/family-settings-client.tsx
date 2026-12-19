@@ -7,9 +7,13 @@ import type { FamilyRole } from "@prisma/client";
 import {
   Check,
   Copy,
+  Eye,
+  EyeOff,
   History,
+  KeyRound,
   LogOut,
   RefreshCw,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -61,6 +65,16 @@ export interface FamilyMemberDto {
   createdAt: string;
 }
 
+export type FamilyAiKeySourceDto = "family" | "server" | "none";
+
+export interface FamilyAiKeySummaryDto {
+  source: FamilyAiKeySourceDto;
+  hasCustomKey: boolean;
+  hasServerKey: boolean;
+  customKeyLast4: string | null;
+  customKeyUpdatedAt: string | null;
+}
+
 export interface FamilySettingsInitialData {
   family: {
     id: string;
@@ -69,6 +83,7 @@ export interface FamilySettingsInitialData {
     aiModel: string | null;
     defaultAiModel: string | null;
     effectiveAiModel: string | null;
+    aiKey: FamilyAiKeySummaryDto;
     preferences: FamilyDietaryPreferences;
     members: FamilyMemberDto[];
   };
@@ -101,6 +116,9 @@ export function FamilySettingsClient({
   const [effectiveAiModel, setEffectiveAiModel] = React.useState(
     initialData.family.effectiveAiModel,
   );
+  const [aiKey, setAiKey] = React.useState<FamilyAiKeySummaryDto>(initialData.family.aiKey);
+  const [newApiKey, setNewApiKey] = React.useState("");
+  const [showApiKey, setShowApiKey] = React.useState(false);
 
   const [availableModels, setAvailableModels] = React.useState<OpenAiModelOption[]>([]);
   const [selectedListModel, setSelectedListModel] = React.useState(
@@ -110,6 +128,7 @@ export function FamilySettingsClient({
 
   const [copiedCode, setCopiedCode] = React.useState(false);
   const [rotateDialogOpen, setRotateDialogOpen] = React.useState(false);
+  const [resetAiKeyDialogOpen, setResetAiKeyDialogOpen] = React.useState(false);
 
   const [familyStatus, setFamilyStatus] = React.useState<{
     type: "success" | "destructive";
@@ -119,11 +138,17 @@ export function FamilySettingsClient({
     type: "success" | "destructive";
     message: string;
   } | null>(null);
+  const [aiKeyStatus, setAiKeyStatus] = React.useState<{
+    type: "success" | "destructive";
+    message: string;
+  } | null>(null);
 
   const [isSavingName, setIsSavingName] = React.useState(false);
   const [isRotatingCode, setIsRotatingCode] = React.useState(false);
   const [isLoadingModels, setIsLoadingModels] = React.useState(false);
   const [isSavingAi, setIsSavingAi] = React.useState(false);
+  const [isSavingAiKey, setIsSavingAiKey] = React.useState(false);
+  const [isDeletingAiKey, setIsDeletingAiKey] = React.useState(false);
   const [isTestingAi, setIsTestingAi] = React.useState(false);
   const [removingUserId, setRemovingUserId] = React.useState<string | null>(null);
 
@@ -415,6 +440,7 @@ export function FamilySettingsClient({
       const data = (await response.json()) as {
         ok?: boolean;
         model?: string;
+        keySource?: "family" | "server";
         latencyMs?: number;
         message?: string;
         error?: string;
@@ -428,9 +454,16 @@ export function FamilySettingsClient({
         return;
       }
 
+      const keyLabel =
+        data.keySource === "family"
+          ? "własny klucz Rodziny"
+          : data.keySource === "server"
+            ? "domyślny klucz serwera"
+            : null;
+
       setAiStatus({
         type: "success",
-        message: `${data.message ?? "Połączenie działa."} Model: ${data.model} (${data.latencyMs} ms).`,
+        message: `${data.message ?? "Połączenie działa."} Model: ${data.model} (${data.latencyMs} ms)${keyLabel ? ` · ${keyLabel}` : ""}.`,
       });
     } catch {
       setAiStatus({
@@ -439,6 +472,100 @@ export function FamilySettingsClient({
       });
     } finally {
       setIsTestingAi(false);
+    }
+  }
+
+  async function handleSaveFamilyAiKey(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAiKeyStatus(null);
+    const trimmed = newApiKey.trim();
+    if (!trimmed) {
+      setAiKeyStatus({
+        type: "destructive",
+        message: "Podaj klucz API OpenAI.",
+      });
+      return;
+    }
+
+    setIsSavingAiKey(true);
+    try {
+      const response = await fetch("/api/family/ai-key", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey: trimmed }),
+      });
+      const data = (await response.json().catch(() => null)) as {
+        aiKey?: FamilyAiKeySummaryDto;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !data?.aiKey) {
+        setAiKeyStatus({
+          type: "destructive",
+          message: data?.error ?? "Nie udało się zapisać klucza API OpenAI Rodziny.",
+        });
+        return;
+      }
+
+      setAiKey(data.aiKey);
+      setNewApiKey("");
+      setShowApiKey(false);
+      setAvailableModels([]);
+      setAiKeyStatus({
+        type: "success",
+        message: "Zapisano zaszyfrowany klucz API OpenAI Rodziny.",
+      });
+      router.refresh();
+    } catch {
+      setAiKeyStatus({
+        type: "destructive",
+        message: "Błąd połączenia z serwerem podczas zapisywania klucza.",
+      });
+    } finally {
+      setIsSavingAiKey(false);
+    }
+  }
+
+  async function handleResetFamilyAiKey() {
+    setAiKeyStatus(null);
+    setIsDeletingAiKey(true);
+
+    try {
+      const response = await fetch("/api/family/ai-key", {
+        method: "DELETE",
+      });
+      const data = (await response.json().catch(() => null)) as {
+        aiKey?: FamilyAiKeySummaryDto;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !data?.aiKey) {
+        setAiKeyStatus({
+          type: "destructive",
+          message: data?.error ?? "Nie udało się usunąć własnego klucza Rodziny.",
+        });
+        return;
+      }
+
+      setAiKey(data.aiKey);
+      setNewApiKey("");
+      setShowApiKey(false);
+      setAvailableModels([]);
+      setResetAiKeyDialogOpen(false);
+      setAiKeyStatus({
+        type: "success",
+        message: data.aiKey.hasServerKey
+          ? "Usunięto własny klucz Rodziny — przywrócono domyślny klucz serwera."
+          : "Usunięto własny klucz API OpenAI Rodziny.",
+      });
+      router.refresh();
+    } catch {
+      setAiKeyStatus({
+        type: "destructive",
+        message: "Błąd połączenia z serwerem podczas usuwania klucza.",
+      });
+    } finally {
+      setIsDeletingAiKey(false);
     }
   }
 
@@ -926,8 +1053,8 @@ export function FamilySettingsClient({
             <div>
               <CardTitle className="font-display text-xl">Ustawienia AI</CardTitle>
               <CardDescription>
-                Dynamiczny wybór modelu OpenAI (Responses API) używanego do przepisów, pomysłów i
-                automatycznego planera tygodnia.
+                Klucz API OpenAI oraz dynamiczny wybór modelu (Responses API) używanego do
+                przepisów, pomysłów i automatycznego planera tygodnia.
               </CardDescription>
             </div>
           </div>
@@ -939,24 +1066,130 @@ export function FamilySettingsClient({
             </Alert>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/50 px-4 py-3 text-sm">
-            <span className="text-[var(--muted-foreground)]">Aktywny model Rodziny:</span>
-            {effectiveAiModel ? (
-              <>
-                <code className="rounded bg-[var(--card)] px-2 py-0.5 font-mono font-semibold text-[var(--foreground)]">
-                  {effectiveAiModel}
-                </code>
-                <Badge variant={savedAiModel ? "success" : "secondary"}>
-                  {savedAiModel ? "Ustawienie Rodziny" : "Domyślny serwera"}
-                </Badge>
-              </>
-            ) : (
-              <Badge variant="warning">Nie skonfigurowano modelu</Badge>
-            )}
+          <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/50 px-4 py-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[var(--muted-foreground)]">Aktywny model Rodziny:</span>
+              {effectiveAiModel ? (
+                <>
+                  <code className="rounded bg-[var(--card)] px-2 py-0.5 font-mono font-semibold text-[var(--foreground)]">
+                    {effectiveAiModel}
+                  </code>
+                  <Badge variant={savedAiModel ? "success" : "secondary"}>
+                    {savedAiModel ? "Ustawienie Rodziny" : "Domyślny serwera"}
+                  </Badge>
+                </>
+              ) : (
+                <Badge variant="warning">Nie skonfigurowano modelu</Badge>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[var(--muted-foreground)]">Klucz API OpenAI:</span>
+              {aiKey.source === "family" ? (
+                <>
+                  <Badge variant="success">Własny klucz Rodziny</Badge>
+                  {isOwner && aiKey.customKeyLast4 ? (
+                    <code className="rounded bg-[var(--card)] px-2 py-0.5 font-mono text-xs font-semibold text-[var(--foreground)]">
+                      sk-••••{aiKey.customKeyLast4}
+                    </code>
+                  ) : null}
+                </>
+              ) : aiKey.source === "server" ? (
+                <Badge variant="secondary">Domyślny klucz serwera</Badge>
+              ) : (
+                <Badge variant="warning">Nie skonfigurowano klucza</Badge>
+              )}
+            </div>
           </div>
 
           {isOwner ? (
             <div className="space-y-4">
+              <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--secondary)]/30 p-4">
+                <div className="flex items-start gap-2.5">
+                  <KeyRound
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]"
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-semibold text-[var(--foreground)]">
+                      Klucz API OpenAI Rodziny
+                    </p>
+                    <p className="text-xs text-[var(--muted-foreground)]">
+                      Domyślnie wszystkie Rodziny korzystają z ukrytego klucza serwerowego (nigdy
+                      nie jest on prezentowany w aplikacji). Jako właściciel możesz zapisać własny
+                      klucz OpenAI (szyfrowany AES-256-GCM) lub w każdej chwili wrócić do klucza
+                      serwerowego.
+                    </p>
+                  </div>
+                </div>
+
+                {aiKeyStatus ? (
+                  <Alert variant={aiKeyStatus.type}>
+                    <AlertDescription>{aiKeyStatus.message}</AlertDescription>
+                  </Alert>
+                ) : null}
+
+                <form
+                  onSubmit={handleSaveFamilyAiKey}
+                  className="flex flex-col gap-2.5 sm:flex-row sm:items-end"
+                >
+                  <div className="flex-1 space-y-1.5">
+                    <Label htmlFor="family-openai-api-key">
+                      {aiKey.hasCustomKey
+                        ? "Nowy własny klucz OpenAI (zastąpi obecny)"
+                        : "Własny klucz API OpenAI"}
+                    </Label>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id="family-openai-api-key"
+                        type={showApiKey ? "text" : "password"}
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={isSavingAiKey || isDeletingAiKey}
+                        value={newApiKey}
+                        onChange={(event) => setNewApiKey(event.target.value)}
+                        placeholder="sk-proj-..."
+                        className="font-mono text-xs sm:text-sm"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        disabled={isSavingAiKey || isDeletingAiKey}
+                        onClick={() => setShowApiKey((prev) => !prev)}
+                        aria-label={showApiKey ? "Ukryj klucz" : "Pokaż klucz"}
+                      >
+                        {showApiKey ? (
+                          <EyeOff className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <Eye className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" disabled={isSavingAiKey || isDeletingAiKey}>
+                      {isSavingAiKey
+                        ? "Zapisywanie..."
+                        : aiKey.hasCustomKey
+                          ? "Podmień klucz"
+                          : "Zapisz własny klucz"}
+                    </Button>
+                    {aiKey.hasCustomKey ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isSavingAiKey || isDeletingAiKey}
+                        onClick={() => setResetAiKeyDialogOpen(true)}
+                      >
+                        <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                        {aiKey.hasServerKey ? "Przywróć klucz serwera" : "Usuń własny klucz"}
+                      </Button>
+                    ) : null}
+                  </div>
+                </form>
+              </div>
               <div className="flex flex-wrap items-center gap-3">
                 <Button
                   type="button"
@@ -1036,7 +1269,7 @@ export function FamilySettingsClient({
             </div>
           ) : (
             <p className="text-sm text-[var(--muted-foreground)]">
-              Konfigurację modelu AI może zmieniać wyłącznie właściciel Rodziny.
+              Konfigurację klucza API i modelu AI może zmieniać wyłącznie właściciel Rodziny.
             </p>
           )}
         </CardContent>
@@ -1093,6 +1326,42 @@ export function FamilySettingsClient({
           </Button>
           <Button disabled={isRotatingCode} onClick={handleRotateInviteCode}>
             {isRotatingCode ? "Generowanie..." : "Wygeneruj nowy kod"}
+          </Button>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={resetAiKeyDialogOpen}
+        onOpenChange={setResetAiKeyDialogOpen}
+        title={
+          aiKey.hasServerKey
+            ? "Przywrócić domyślny klucz serwera?"
+            : "Usunąć własny klucz API OpenAI?"
+        }
+        description={
+          aiKey.hasServerKey
+            ? "Indywidualny klucz OpenAI Rodziny zostanie trwale usunięty z bazy, a aplikacja automatycznie wróci do ukrytego klucza serwerowego."
+            : "Indywidualny klucz OpenAI Rodziny zostanie trwale usunięty z bazy. Bez klucza serwerowego funkcje AI przestaną działać do czasu zapisania nowego klucza."
+        }
+      >
+        <div className="flex justify-end gap-2 pt-2">
+          <Button
+            variant="outline"
+            disabled={isDeletingAiKey}
+            onClick={() => setResetAiKeyDialogOpen(false)}
+          >
+            Anuluj
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={isDeletingAiKey}
+            onClick={handleResetFamilyAiKey}
+          >
+            {isDeletingAiKey
+              ? "Usuwanie..."
+              : aiKey.hasServerKey
+                ? "Przywróć klucz serwera"
+                : "Usuń własny klucz"}
           </Button>
         </div>
       </Dialog>

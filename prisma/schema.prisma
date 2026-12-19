@@ -74,6 +74,9 @@ model Family {
   name                       String
   inviteCode                 String              @unique
   aiModel                    String?
+  openAiApiKeyEncrypted      String?             @db.Text
+  openAiApiKeyLast4          String?
+  openAiApiKeyUpdatedAt      DateTime?
   defaultDiets               String[]            @default(["STANDARD"])
   defaultServings            Int                 @default(4)
   defaultMeatPercent         Int                 @default(50)

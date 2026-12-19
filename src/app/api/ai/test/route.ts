@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import OpenAI from "openai";
 import { z } from "zod";
 import { AuthError, requireOwnerSession } from "@/lib/auth";
-import { AiConfigError, getOpenAiClient, resolveAiModel } from "@/lib/ai/client";
+import {
+  AiConfigError,
+  getOpenAiClientWithSource,
+  resolveAiModel,
+} from "@/lib/ai/client";
 import { apiError, MODEL_ID_REGEX } from "@/lib/security";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
@@ -64,7 +68,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       ? parsed.data.model
       : (await resolveAiModel(session.familyId)).model;
 
-    const client = getOpenAiClient(session.familyId);
+    const { client, keySource } = await getOpenAiClientWithSource(session.familyId);
     const startedAt = Date.now();
 
     const response = await client.responses.create({
@@ -80,6 +84,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       {
         ok: true,
         model: modelToTest,
+        keySource,
         latencyMs,
         outputText: response.output_text?.trim() || "OK",
         message: "Połączenie z OpenAI działa prawidłowo.",
@@ -95,6 +100,12 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     if (error instanceof OpenAI.APIError) {
       console.error(`[AI] Błąd testu OpenAI (status=${error.status ?? "unknown"}).`);
+      if (error.status === 401) {
+        return apiError(
+          "Klucz API OpenAI jest nieprawidłowy lub wygasł. Sprawdź klucz w zakładce Rodzina → Ustawienia AI.",
+          502,
+        );
+      }
       const status = error.status === 400 || error.status === 404 ? 400 : 502;
       return apiError(
         status === 400

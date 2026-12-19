@@ -14,6 +14,18 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: "1.8.0",
+    date: "2026-12-17",
+    title: "Indywidualny klucz API OpenAI dla każdej Rodziny",
+    summary:
+      "Każda Rodzina może teraz ustawić własny, zaszyfrowany klucz OPENAI_API_KEY w Ustawieniach AI, zachowując domyślne korzystanie z ukrytego klucza serwerowego dla istniejących i nowych Rodzin.",
+    added: [
+      "Szyfrowane przechowywanie indywidualnego klucza OpenAI Rodziny (AES-256-GCM + HKDF-SHA256 z AAD przypisanym do familyId w src/lib/crypto.ts, opcjonalna zmienna ENCRYPTION_KEY) oraz endpointy PUT / DELETE /api/family/ai-key dostępne wyłącznie dla roli OWNER.",
+      "Panel „Klucz API OpenAI Rodziny” w zakładce Rodzina → Ustawienia AI umożliwiający zapisanie/podmianę własnego klucza oraz powrót do domyślnego klucza serwera — przy pełnym ukryciu klucza serwerowego w UI i odpowiedziach API.",
+      "Automatyczne korzystanie z klucza Rodziny (z fallbackiem do serwerowego OPENAI_API_KEY) we wszystkich funkcjach AI oraz czytelne komunikaty przy odrzuceniu klucza (401).",
+    ],
+  },
+  {
     version: "1.7.1",
     date: "2026-12-14",
     title: "Utrzymanie warunków planu przy podmianie pojedynczego przepisu",

@@ -455,7 +455,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
 
-    const client = getOpenAiClient(session.familyId, { timeoutMs: 45_000 });
+    const client = await getOpenAiClient(session.familyId, { timeoutMs: 45_000 });
     const diversityCue = pickSlotDiversityCue({
       cuisine: params.cuisine,
       slot: params.slot,
@@ -617,7 +617,9 @@ export async function POST(request: Request): Promise<NextResponse> {
         `[AI] Błąd OpenAI API (status=${error.status ?? "unknown"}) w /api/ai/meal-plan/swap-slot.`,
       );
       return apiError(
-        "Nie udało się wygenerować alternatywnego posiłku z OpenAI. Sprawdź model w Ustawieniach AI.",
+        error.status === 401
+          ? "Klucz API OpenAI został odrzucony (401). Sprawdź klucz w zakładce Rodzina → Ustawienia AI."
+          : "Nie udało się wygenerować alternatywnego posiłku z OpenAI. Sprawdź model w Ustawieniach AI.",
         502,
       );
     }

@@ -288,3 +288,15 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Integracja w podglądzie Draftu (`src/components/plan/auto-planner-dialog.tsx`):** Przekazywanie pełnych warunków planu do `swap-slot`, synchronizacja stanu z `generationConfig` po odzyskaniu Draftu z tła, kontekstowe opcje typu białka per slot oraz podgląd aktywnych gatunków mięsa przy pasku bilansu.
 - [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md`):** Podbicie wersji do `1.7.1` i aktualizacja dokumentacji.
 - [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.
+
+---
+
+## Usprawnienia po v1: Indywidualny klucz `OPENAI_API_KEY` per Rodzina
+
+- [x] **Baza danych (`prisma/schema.prisma`, `prisma/migrations/20261217000000_family_openai_api_key/migration.sql`):** Dodanie opcjonalnych pól `openAiApiKeyEncrypted`, `openAiApiKeyLast4` i `openAiApiKeyUpdatedAt` na modelu `Family`, dzięki czemu wszystkie istniejące i nowe Rodziny domyślnie korzystają z ukrytego klucza serwera.
+- [x] **Konfiguracja środowiska i szyfrowanie AES-256-GCM (`src/lib/env.ts`, `src/lib/crypto.ts`, `src/lib/crypto.test.ts`, `docker-compose.yml`, `.env.example`):** Walidacja opcjonalnej zmiennej `ENCRYPTION_KEY`, moduł `encryptFamilyOpenAiKey` / `decryptFamilyOpenAiKey` z HKDF-SHA256 i AAD=`familyId`, zgodność wsteczna dla klucza pochodnego z `SESSION_SECRET` oraz testy jednostkowe w `npm test`.
+- [x] **Fabryka klienta OpenAI i zarządzanie kluczem (`src/lib/ai/client.ts`, `src/lib/rate-limit.ts`, `src/app/api/family/ai-key/route.ts`, `src/app/api/family/route.ts`, `src/app/(dashboard)/family/page.tsx`):** Rozwiązywanie klucza Rodziny z fallbackiem do klucza serwerowego (bez ujawniania klucza serwera i szyfrogramu), endpoint `PUT`/`DELETE /api/family/ai-key` dla roli `OWNER` z rate-limitingiem i `Cache-Control: no-store`.
+- [x] **Integracja we wszystkich trasach i runnerach AI (`src/app/api/ai/*`, `src/app/api/meal-plans/commit-draft/route.ts`, `src/lib/ai/meal-plan-runner.ts`, `src/lib/ai/ideas-runner.ts`):** Przełączenie na asynchroniczny `getOpenAiClient` / `getOpenAiClientWithSource`, wczesne sprawdzanie konfiguracji przed zleceniem zadań w tle oraz czytelna obsługa błędów `401`.
+- [x] **Interfejs użytkownika (`src/components/family/family-settings-client.tsx`):** Wyświetlanie źródła klucza (bez pokazywania klucza serwerowego), formularz zapisu/podmiany własnego klucza oraz okno potwierdzenia powrotu do domyślnego klucza serwera.
+- [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/`, `README.md`):** Podbicie wersji do `1.8.0`, aktualizacja ADR-010 / ADR-018, dokumentacji bezpieczeństwa i README.
+- [x] **Weryfikacja końcowa:** `npx prisma validate`, `npx prisma generate`, `npm test`, `npx tsc --noEmit`, `npm run lint`, `npm run build` oraz sprawdzenie braku wycieku klucza serwerowego / szyfrogramu.

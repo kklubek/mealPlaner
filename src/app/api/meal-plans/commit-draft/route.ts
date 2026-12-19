@@ -131,7 +131,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         }
 
         const { model } = await resolveAiModel(session.familyId);
-        const client = getOpenAiClient(session.familyId, { timeoutMs: 35_000 });
+        const client = await getOpenAiClient(session.familyId, { timeoutMs: 35_000 });
         const expansionResult = await expandUniqueDishInstructions(
           client,
           model,

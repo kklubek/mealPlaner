@@ -223,7 +223,7 @@ export async function executeIdeasJob(args: {
   const { jobId, familyId, model, params } = args;
 
   try {
-    const client = getOpenAiClient(familyId, { timeoutMs: 110_000 });
+    const client = await getOpenAiClient(familyId, { timeoutMs: 110_000 });
 
     let familyTasteProfile: Array<{ name: string; category: string; tags: string[] }> =
       [];
@@ -428,7 +428,9 @@ export async function executeIdeasJob(args: {
         `[AI] Błąd OpenAI API (status=${error.status ?? "unknown"}) w zadaniu pomysłów ${jobId}.`,
       );
       errorMessage =
-        "Nie udało się wygenerować pomysłów AI. Sprawdź konfigurację modelu w zakładce Rodzina.";
+        error.status === 401
+          ? "Klucz API OpenAI został odrzucony (401). Sprawdź klucz w zakładce Rodzina → Ustawienia AI."
+          : "Nie udało się wygenerować pomysłów AI. Sprawdź konfigurację modelu w zakładce Rodzina.";
     } else {
       console.error(`[AI] Nieoczekiwany błąd w zadaniu pomysłów ${jobId}.`);
     }

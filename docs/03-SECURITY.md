@@ -2,7 +2,7 @@
 
 ## 1. Model zagrożeń i kontekst wdrożeniowy
 
-Aplikacja **Planer Posiłków** jest dostępna publicznie przez internet za pośrednictwem zewnętrznego tunelu **Cloudflare Tunnel (`cloudflared`)** kierującego ruch do kontenera Next.js w sieci LAN (Proxmox). Przechowuje dane kont użytkowników, prywatne dane rodzinne (plany posiłków, listy zakupów) oraz korzysta z płatnego API OpenAI przy użyciu klucza serwerowego `OPENAI_API_KEY`.
+Aplikacja **Planer Posiłków** jest dostępna publicznie przez internet za pośrednictwem zewnętrznego tunelu **Cloudflare Tunnel (`cloudflared`)** kierującego ruch do kontenera Next.js w sieci LAN (Proxmox). Przechowuje dane kont użytkowników, prywatne dane rodzinne (plany posiłków, listy zakupów) oraz korzysta z płatnego API OpenAI przy użyciu domyślnego klucza serwerowego `OPENAI_API_KEY` lub indywidualnych, zaszyfrowanych kluczy poszczególnych Rodzin.
 
 Główne wektory ryzyka:
 1. Przełamanie izolacji między rodzinami (IDOR) lub nieautoryzowane akcje administracyjne (`OWNER` vs `MEMBER`).
@@ -19,7 +19,7 @@ Główne wektory ryzyka:
 - **Centralni strażnicy sesji po stronie serwera (`src/lib/auth.ts`):**
   - `requireSession()`: weryfikuje podpisany token JWT z ciasteczka `httpOnly` oraz sprawdza aktualność użytkownika w bazie danych (czy konto nadal istnieje i jakie ma aktualne `familyId` oraz `role` – zapobiega używaniu nieaktualnych uprawnień po usunięciu z rodziny).
   - `requireFamilySession()`: wymaga `user.familyId !== null`.
-  - `requireOwnerSession()`: wymaga `user.role === 'OWNER'` (chroni rotację kodu zaproszenia, usuwanie członków, zmianę nazwy rodziny i konfigurację ustawień AI).
+  - `requireOwnerSession()`: wymaga `user.role === 'OWNER'` (chroni rotację kodu zaproszenia, usuwanie członków, zmianę nazwy rodziny oraz konfigurację modelu i klucza API OpenAI Rodziny w `/api/family/ai-key`).
 - **Bezwzględne filtrowanie po `session.familyId`:**
   - Każde zapytanie Prisma (`findMany`, `findFirst`, `update`, `delete`) dla zasobów `Dish`, `MealPlanEntry`, `ShoppingList`, `ShoppingListItem` zawiera warunek `familyId: session.familyId` (lub relację `shoppingList: { familyId: session.familyId }`).
   - Zakaz ufania jakimkolwiek identyfikatorom `familyId`, `userId`, `role` przesłanym w body/query żądania.
@@ -36,7 +36,10 @@ Główne wektory ryzyka:
   - krótki/rozsądny czas wygaśnięcia (np. 7 dni) z walidacją `exp`.
 - **Kody zaproszeń (`inviteCode`):** generowane wyłącznie przy użyciu `crypto.randomBytes` (np. 8 bajtów → 16 znaków hex lub bezpieczny alfabet), nigdy `Math.random()`.
 - **Kod dostępu serwera (`REGISTRATION_ACCESS_CODE`):** weryfikowany po stronie serwera przy użyciu porównania w stałym czasie (`crypto.timingSafeEqual` na zhashowanych lub wyrównanych długością buforach), co chroni przed atakami czasowymi (timing attacks).
-- **Klucz OpenAI:** `OPENAI_API_KEY` istnieje wyłącznie w zmiennych środowiskowych serwera; nigdy nie trafia do `NEXT_PUBLIC_*`, komponentów klienckich ani odpowiedzi API. Przy przyszłym rozszerzeniu o klucz per Rodzina będzie on szyfrowany algorytmem **AES-256-GCM** z użyciem osobnego serwerowego `ENCRYPTION_KEY`.
+- **Klucz OpenAI:**
+  - Serwerowy `OPENAI_API_KEY` istnieje wyłącznie w zmiennych środowiskowych serwera; nigdy nie trafia do `NEXT_PUBLIC_*`, komponentów klienckich ani odpowiedzi API (UI otrzymuje wyłącznie flagę logiczną `hasServerKey` / źródło `server`, bez jakiegokolwiek fragmentu czy maski klucza serwera).
+  - Indywidualny klucz OpenAI Rodziny (`Family.openAiApiKeyEncrypted`) jest szyfrowany w `src/lib/crypto.ts` algorytmem **AES-256-GCM** (12-bajtowy losowy IV, 16-bajtowy authTag, AAD powiązane z `family:<familyId>:openai-api-key` przeciwko zamianie między Rodzinami) z kluczem wyprowadzonym przez **HKDF-SHA256** z serwerowej zmiennej `ENCRYPTION_KEY` (min. 32 znaki) lub — gdy nieustawiona — z `SESSION_SECRET` przy użyciu oddzielnej etykiety domeny (`ses-fallback:v1`), z zachowaniem pełnej zgodności wstecznej po późniejszym dodaniu `ENCRYPTION_KEY`.
+  - Zapisane pole `openAiApiKeyEncrypted` nigdy nie jest zwracane do klienta (write-only); właścicielowi Rodziny (`OWNER`) prezentowane są wyłącznie ostatnie 4 znaki własnego klucza (`openAiApiKeyLast4`).
 
 ### A03:2021 – Injection (Wstrzyknięcia i XSS)
 - **Walidacja wejścia (`zod`):** Każdy endpoint API i Server Action parsuje dane wejściowe przez ścisłe schematy `zod` z limitami długości pól (np. nazwa potrawy max 120 znaków, przepis max 20 000 znaków, tag max 40 znaków, maks. 100 składników) i odrzucaniem nadmiarowych pól.
@@ -92,6 +95,7 @@ Główne wektory ryzyka:
     - `/api/auth/register`: maks. 5 prób / godz. per IP,
     - `/api/family/create`: maks. 5 prób / godz. per IP + User,
     - `/api/family/join`: maks. 10 prób / 15 min per user/IP (ochrona `inviteCode` przed zgadywaniem),
+    - `/api/family/ai-key`: maks. 10 operacji / 15 min per rodzina i właściciela (`PUT`/`DELETE`),
     - `/api/ai/*`: maks. 20 zapytań / godz. per rodzina (oraz krótszy limit burst, np. 5 / min).
 
 ### A08:2021 – Software and Data Integrity Failures
@@ -101,9 +105,9 @@ Główne wektory ryzyka:
 
 ### A09:2021 – Security Logging and Monitoring Failures
 - Centralny logger/handler błędów:
-  - Nigdy nie loguje haseł, `passwordHash`, ciasteczek, tokenów JWT, `SESSION_SECRET`, `OPENAI_API_KEY` ani `DATABASE_URL`.
+  - Nigdy nie loguje haseł, `passwordHash`, ciasteczek, tokenów JWT, `SESSION_SECRET`, `ENCRYPTION_KEY`, `OPENAI_API_KEY`, indywidualnych kluczy OpenAI Rodzin ani `DATABASE_URL`.
   - Zwraca do klienta wyłącznie przyjazne komunikaty po polsku (np. „Wystąpił wewnętrzny błąd serwera. Spróbuj ponownie.”), nigdy surowych błędów Prisma/PostgreSQL ani stack trace'ów.
-  - Loguje zdarzenia bezpieczeństwa po stronie serwera (nieudane logowania, przekroczenia rate-limitów, błędy walidacji sesji, rotacje kodu zaproszenia).
+  - Loguje zdarzenia bezpieczeństwa po stronie serwera (nieudane logowania, przekroczenia rate-limitów, błędy walidacji sesji, rotacje kodu zaproszenia, zmiany/usunięcia indywidualnego klucza OpenAI Rodziny bez ujawniania treści klucza).
 
 ### A10:2021 – Server-Side Request Forgery (SSRF)
 - Co do zasady aplikacja nie pobiera dowolnych adresów URL podanych przez użytkownika (np. podczas zapisu `Dish.sourceUrl` w `/api/dishes` link jest wyłącznie walidowany pod kątem protokołu i nigdy nie jest wywoływany przez `fetch()`).
@@ -132,6 +136,6 @@ Główne wektory ryzyka:
 - [x] Brak użycia `dangerouslySetInnerHTML`, `$queryRawUnsafe`, `$executeRawUnsafe`.
 - [x] Wszystkie URL-e zewnętrzne (w tym z `web_search`) przechodzą walidację `http://`/`https://` i mają `rel="noopener noreferrer"`, a import przepisu z linku w `POST /api/ai/dishes/import-url` wykorzystuje wyłącznie `safeFetchPublicWebPage()` z blokadą sieci prywatnych/LAN, DNS pinningiem, re-walidacją przekierowań oraz limitami czasu i rozmiaru.
 - [x] Nagłówki bezpieczeństwa HTTP (`CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, brak `X-Powered-By`) są obecne w odpowiedziach serwera.
-- [x] W logach oraz odpowiedziach HTTP nie ma sekretów, haseł, klucza OpenAI ani stack trace'ów SQL.
+- [x] W logach oraz odpowiedziach HTTP nie ma sekretów, haseł, serwerowego ani rodzinnego klucza OpenAI, `ENCRYPTION_KEY` ani stack trace'ów SQL.
 - [x] `Dockerfile` uruchamia aplikację jako użytkownik non-root (`nextjs`), a `docker-compose.yml` nie wystawia portu `5432` bazy `db` na hosta.
 - [x] Wynik `npm audit --omit=dev` nie wykazuje luk krytycznych *(0 `critical`; zgłoszone advisory `high` dotyczą aktualizacji breaking-major w `postcss`/Next 16, `@prisma/config`/Prisma 7 oraz `zod` v4 w `openai@4.104.0`, mitygowane przez ścisłe limity rozmiarów w schematach `zod` i brak przetwarzania nieznanego CSS w runtime)*.

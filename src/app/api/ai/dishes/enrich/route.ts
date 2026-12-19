@@ -74,7 +74,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const { model } = await resolveAiModel(session.familyId);
-    const client = getOpenAiClient(session.familyId);
+    const client = await getOpenAiClient(session.familyId);
 
     const userPayload = {
       name: parsedRequest.data.name,
@@ -169,7 +169,9 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (error instanceof OpenAI.APIError) {
       console.error(`[AI] Błąd OpenAI API (status=${error.status ?? "unknown"}) przy enrich potrawy.`);
       return apiError(
-        "Nie udało się wygenerować składników i przepisu z OpenAI. Sprawdź model w Ustawieniach AI.",
+        error.status === 401
+          ? "Klucz API OpenAI został odrzucony (401). Sprawdź klucz w zakładce Rodzina → Ustawienia AI."
+          : "Nie udało się wygenerować składników i przepisu z OpenAI. Sprawdź model w Ustawieniach AI.",
         502,
       );
     }

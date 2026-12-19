@@ -36,6 +36,7 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
 - **US-A3:** Jako `OWNER` Rodziny chcę skopiować kod zaproszenia dla bliskich oraz zrotować go w dowolnym momencie, aby unieważnić stary kod.
 - **US-A4:** Jako `OWNER` Rodziny chcę pobrać listę aktualnie dostępnych modeli tekstowych z OpenAI, wybrać model (lub podać własne ID modelu) oraz przetestować połączenie z AI, aby nie być przywiązanym do modelu wpisanego na sztywno.
 - **US-A5:** Jako członek Rodziny chcę zapisać domyślne preferencje żywieniowe Rodziny (domyślne diety, domyślną liczbę porcji, domyślny udział mięsa i zakres jego stosowania, dozwolone rodzaje mięsa, preferencję ryb oraz piątek bezmięsny/rybny), aby Auto-Planer AI i Generator Pomysłów AI otwierały się już dopasowane do stylu jedzenia naszego domu.
+- **US-A6:** Jako `OWNER` Rodziny chcę opcjonalnie ustawić lub podmienić indywidualny klucz `OPENAI_API_KEY` naszej Rodziny (lub powrócić do domyślnego klucza serwera), przy czym serwerowy klucz nigdy nie może być ujawniany w aplikacji.
 
 #### Szczegółowe wymagania
 1. **Rejestracja i logowanie (tryb „Wiele rodzin na zaproszenie serwera”):**
@@ -51,10 +52,11 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
    - Dołączenie do Rodziny po `inviteCode` przypisuje użytkownikowi rolę `MEMBER`.
    - `OWNER` widzi listę członków (imię, rola, data dołączenia), przycisk rotacji kodu zaproszenia oraz opcję usunięcia innego członka.
 3. **Sekcja „Ustawienia AI” w zakładce `Rodzina`:**
-   - Widoczny aktualnie używany model (z `Family.aiModel` lub informacja o użyciu domyślnego modelu serwera `OPENAI_DEFAULT_MODEL`).
+   - Widoczny aktualnie używany model (z `Family.aiModel` lub informacja o użyciu domyślnego modelu serwera `OPENAI_DEFAULT_MODEL`) oraz źródło klucza API OpenAI (`Własny klucz Rodziny` albo `Domyślny klucz serwera` — bez ujawniania samego klucza serwera).
+   - Sekcja **„Klucz API OpenAI Rodziny”** (wyłącznie dla `OWNER`): pozwala zapisać/podmienić własny klucz OpenAI (przechowywany w bazie w postaci zaszyfrowanej AES-256-GCM; po zapisie wyświetlane są wyłącznie ostatnie 4 znaki własnego klucza Rodziny, nigdy serwerowego) oraz w dowolnym momencie usunąć własny klucz i przywrócić domyślny klucz serwera. Wszystkie dotychczasowe oraz nowo tworzone Rodziny domyślnie korzystają z ukrytego klucza serwerowego do czasu ustawienia własnego klucza.
    - Przycisk **„Pobierz dostępne modele z OpenAI”** wywołuje `openai.models.list()` na backendzie, odfiltrowuje modele nietekstowe/specjalistyczne (`embedding`, `whisper`, `tts`, `dall-e`, `moderation`, `audio`, `realtime`, `transcribe`, `sora`, `babbage`, `davinci`) i sortuje wyniki malejąco po polu `created` (najnowsze na górze).
    - Lista wyboru pobranych modeli + pole tekstowe **„Własne ID modelu”** (gdy niepuste, nadpisuje wybór z listy przy zapisie).
-   - Przycisk **„Testuj połączenie z AI”**, wykonujący krótkie testowe zapytanie do Responses API na aktualnie zapisanym/wskazanym modelu i zwracający czytelny status (sukces z nazwą modelu lub bezpieczny komunikat błędu po polsku).
+   - Przycisk **„Testuj połączenie z AI”**, wykonujący krótkie testowe zapytanie do Responses API na aktualnie zapisanym/wskazanym modelu i zwracający czytelny status (sukces z nazwą modelu oraz informacją o użytym źródle klucza lub bezpieczny komunikat błędu po polsku).
 4. **Sekcja „Preferencje żywieniowe Rodziny” w zakładce `Rodzina`:**
    - Dostępna do przeglądania i edycji dla wszystkich członków Rodziny (`OWNER` i `MEMBER`).
    - Pozwala zapisać wspólne ustawienia domyślne Rodziny: `defaultDiets` (domyślne diety), `defaultServings` (domyślna liczba porcji), `defaultMeatPercent` (domyślny udział mięsa `0%–100%`), `defaultMeatScope` (zakres: obiady vs wszystkie posiłki), `defaultAllowedMeatTypes` (dozwolone rodzaje mięsa: Kurczak, Indyk, Wieprzowina, Wołowina, Kaczka / gęś, Cielęcina, Jagnięcina, Królik lub `Dowolne`), `defaultFishPreference` (preferencja ryb) oraz `defaultMeatlessOrFishFriday` (piątek bezmięsny/rybny).
@@ -256,7 +258,7 @@ Aplikacja używa wspólnego layoutu z adaptacyjną nawigacją po zalogowaniu i d
 7. **`/family` (Rodzina i Ustawienia AI):**
    - Sekcja informacyjna Rodziny (nazwa, kod zaproszenia z kopiowaniem i rotacją dla `OWNER`, lista członków).
    - Sekcja **„Preferencje żywieniowe Rodziny”** (domyślne diety, porcje, udział mięsa i zakres jego stosowania, dozwolone rodzaje mięsa, preferencja ryb oraz piątek bezmięsny/rybny — dostępna dla członków Rodziny).
-   - Sekcja **„Ustawienia AI”** (pobranie listy modeli z OpenAI, wybór z listy lub własne ID modelu, test połączenia z AI).
+   - Sekcja **„Ustawienia AI”** (status źródła klucza API, zarządzanie indywidualnym kluczem OpenAI dla `OWNER` bez ujawniania klucza serwera, pobranie listy modeli z OpenAI, wybór z listy lub własne ID modelu, test połączenia z AI).
    - Przycisk wylogowania, informacje o koncie zalogowanego użytkownika oraz sekcja „O aplikacji” z numerem wersji i linkiem do `/changelog`.
 8. **`/changelog` (Historia zmian i wersjonowanie):**
    - Dedykowany ekran prezentujący aktualną wersję aplikacji (SemVer z `package.json`) oraz chronologiczną listę wydań pogrupowaną na *Nowości*, *Ulepszenia* i *Poprawki*. Dostępny również z poziomu stopki bocznego panelu nawigacji.
@@ -268,6 +270,6 @@ Aplikacja używa wspólnego layoutu z adaptacyjną nawigacją po zalogowaniu i d
 
 ---
 
-## 5. Planowane rozszerzenia (poza zakresem v1)
+## 5. Rozszerzenia zrealizowane po v1
 
-- **Indywidualny klucz `OPENAI_API_KEY` per Rodzina:** W wersji v1 wszystkie Rodziny korzystają ze wspólnego serwerowego klucza `OPENAI_API_KEY` z `.env`, natomiast warstwa AI w kodzie będzie przygotowana (przez fabrykę klienta parametryzowaną `familyId`), aby w przyszłej iteracji umożliwić bezpieczne przechowywanie zaszyfrowanego klucza OpenAI indywidualnie dla każdej Rodziny.
+- **Indywidualny klucz `OPENAI_API_KEY` per Rodzina (zrealizowano w `v1.8.0`):** Wszystkie istniejące i nowe Rodziny domyślnie korzystają ze wspólnego, ukrytego klucza serwerowego `OPENAI_API_KEY` (nigdy nieprezentowanego w aplikacji), a właściciel Rodziny (`OWNER`) może zapisać własny klucz API (szyfrowany AES-256-GCM) lub przywrócić klucz serwera w zakładce `Rodzina → Ustawienia AI`.

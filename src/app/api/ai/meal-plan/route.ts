@@ -1,6 +1,10 @@
 import { NextResponse, after } from "next/server";
 import { AuthError, requireFamilySession } from "@/lib/auth";
-import { AiConfigError, resolveAiModel } from "@/lib/ai/client";
+import {
+  AiConfigError,
+  assertOpenAiKeyConfigured,
+  resolveAiModel,
+} from "@/lib/ai/client";
 import {
   executeMealPlanJob,
   expireStaleMealPlanJobs,
@@ -85,6 +89,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const params = parsedRequest.data;
+    await assertOpenAiKeyConfigured(session.familyId);
     const { model } = await resolveAiModel(session.familyId);
 
     if (params.source === "DB_ONLY") {

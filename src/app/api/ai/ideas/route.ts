@@ -1,6 +1,10 @@
 import { NextResponse, after } from "next/server";
 import { AuthError, requireFamilySession } from "@/lib/auth";
-import { AiConfigError, resolveAiModel } from "@/lib/ai/client";
+import {
+  AiConfigError,
+  assertOpenAiKeyConfigured,
+  resolveAiModel,
+} from "@/lib/ai/client";
 import { executeIdeasJob, expireStaleIdeasJobs } from "@/lib/ai/ideas-runner";
 import { ideasRequestSchema } from "@/lib/ai/schemas";
 import { prisma } from "@/lib/prisma";
@@ -82,6 +86,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
 
     const params = parsedRequest.data;
+    await assertOpenAiKeyConfigured(session.familyId);
     const { model } = await resolveAiModel(session.familyId);
 
     await expireStaleIdeasJobs(session.familyId);

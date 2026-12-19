@@ -448,7 +448,7 @@ export async function executeMealPlanJob(args: {
   const { jobId, familyId, model, params } = args;
 
   try {
-    const client = getOpenAiClient(familyId, { timeoutMs: 110_000 });
+    const client = await getOpenAiClient(familyId, { timeoutMs: 110_000 });
     const [context, recentDraftDishes] = await Promise.all([
       fetchFamilyPlanningContext(familyId, params.startDate, params.daysCount),
       fetchRecentDraftDishes(familyId, jobId),
@@ -838,7 +838,9 @@ export async function executeMealPlanJob(args: {
         `[AI] Błąd OpenAI API (status=${error.status ?? "unknown"}) w zadaniu /api/ai/meal-plan.`,
       );
       errorMessage =
-        "Nie udało się wygenerować planu tygodniowego z OpenAI. Sprawdź model w Ustawieniach AI.";
+        error.status === 401
+          ? "Klucz API OpenAI został odrzucony (401). Sprawdź klucz w zakładce Rodzina → Ustawienia AI."
+          : "Nie udało się wygenerować planu tygodniowego z OpenAI. Sprawdź model w Ustawieniach AI.";
     } else {
       console.error("[AI] Nieoczekiwany błąd w zadaniu /api/ai/meal-plan.");
     }

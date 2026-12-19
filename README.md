@@ -8,7 +8,7 @@ Kompletna, bezpieczna i samohostowana aplikacja webowa (RWD + PWA) w języku pol
   - Rejestracja, logowanie i wylogowanie z hashowaniem haseł (`bcryptjs`, 12 rund) i podpisem sesji JWT (`jose` HS256 w ciasteczku `httpOnly`).
   - Obsługa wielu niezależnych Rodzin chroniona opcjonalnym kodem dostępu serwera (`REGISTRATION_ACCESS_CODE`), z kodami zaproszeń dla domowników (`inviteCode`) i rolami `OWNER` / `MEMBER`.
   - Wspólne **preferencje żywieniowe Rodziny** (domyślne diety, porcje, udział mięsa, zakres, dozwolone rodzaje mięsa, preferencja ryb, reguła piątkowa) wstępnie wypełniające Auto-Planer i Generator Pomysłów AI.
-  - Dynamiczny wybór modelu AI w zakładce **Rodzina → Ustawienia AI**: pobieranie dostępnych modeli tekstowych z OpenAI (`openai.models.list()`), własne ID modelu, fallback do `OPENAI_DEFAULT_MODEL` oraz test połączenia z **OpenAI Responses API**.
+  - Dynamiczny wybór modelu AI i zarządzanie kluczem API OpenAI w zakładce **Rodzina → Ustawienia AI**: domyślne korzystanie z ukrytego klucza serwerowego `OPENAI_API_KEY` (nigdy nieprezentowanego w UI), możliwość zapisania indywidualnego, zaszyfrowanego (AES-256-GCM) klucza OpenAI per Rodzina oraz powrotu do klucza serwera przez rolę `OWNER`, pobieranie dostępnych modeli tekstowych z OpenAI (`openai.models.list()`), własne ID modelu, fallback do `OPENAI_DEFAULT_MODEL` oraz test połączenia z **OpenAI Responses API**.
 - **Baza Potraw (`/dishes`):**
   - Książka kucharska Rodziny z wyszukiwaniem po nazwie, składnikach i tagach oraz filtrowaniem po kategoriach.
   - Ustrukturyzowane składniki (ilość, jednostka, dział sklepowy), opcjonalny przepis tekstowy i walidowany link zewnętrzny.
@@ -48,7 +48,8 @@ Kompletna, bezpieczna i samohostowana aplikacja webowa (RWD + PWA) w języku pol
 ### Wymagania wstępne
 - Node.js 22+ oraz npm 10+
 - PostgreSQL 16 (lokalnie lub w kontenerze)
-- Klucz API OpenAI (`OPENAI_API_KEY`)
+- Klucz API OpenAI (`OPENAI_API_KEY` — domyślny dla wszystkich Rodzin, lub indywidualny klucz dodany w ustawieniach Rodziny)
+- Opcjonalny (zalecany na produkcji) klucz szyfrowania AES-256-GCM `ENCRYPTION_KEY` (min. 32 znaki) do szyfrowania indywidualnych kluczy OpenAI Rodzin
 
 ### Kroki uruchomienia
 1. Zainstaluj zależności:
@@ -98,7 +99,8 @@ Kontener `cloudflared` **nie jest częścią** `docker-compose.yml` – zakłada
 2. Uzupełnij w `.env`:
    - `POSTGRES_PASSWORD` oraz zsynchronizowany `DATABASE_URL` (`@db:5432/...`),
    - `SESSION_SECRET` wygenerowany przez `openssl rand -base64 48`,
-   - `OPENAI_API_KEY` oraz opcjonalnie `OPENAI_DEFAULT_MODEL` (np. `gpt-4.1-mini`),
+   - opcjonalnie (zalecane na produkcji) `ENCRYPTION_KEY` wygenerowany przez `openssl rand -base64 32` do szyfrowania indywidualnych kluczy OpenAI Rodzin,
+   - `OPENAI_API_KEY` (domyślny klucz serwerowy dla wszystkich Rodzin, nigdy nieprezentowany w UI) oraz opcjonalnie `OPENAI_DEFAULT_MODEL` (np. `gpt-4.1-mini`),
    - **`REGISTRATION_ACCESS_CODE`** – ustaw silny kod dostępu serwera, aby przypadkowe osoby z internetu nie mogły zakładać nowych Rodzin (członkowie Twojej Rodziny nadal będą mogli dołączać samym kodem zaproszenia Rodziny).
 3. Zbuduj i uruchom kontenery:
    ```bash

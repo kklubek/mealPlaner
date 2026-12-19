@@ -25,6 +25,7 @@ export const RATE_LIMITS = {
   FAMILY_CREATE: { limit: 5, windowMs: 60 * 60 * 1000 },
   FAMILY_JOIN: { limit: 10, windowMs: 15 * 60 * 1000 },
   INVITE_ROTATE: { limit: 10, windowMs: 15 * 60 * 1000 },
+  FAMILY_AI_KEY: { limit: 10, windowMs: 15 * 60 * 1000 },
   AI_HOURLY: { limit: 20, windowMs: 60 * 60 * 1000 },
   AI_BURST: { limit: 5, windowMs: 60 * 1000 },
 } as const;

@@ -6,7 +6,7 @@
 - **Warstwa UI:** Tailwind CSS + komponenty w stylu shadcn/ui (Radix primitives + `class-variance-authority` + `clsx` + `tailwind-merge`) + ikony `lucide-react`.
 - **Baza danych i ORM:** PostgreSQL 16 + Prisma ORM (`@prisma/client`, `prisma`).
 - **Walidacja:** `zod` (współdzielone schematy walidacji wejścia API, formularzy oraz OpenAI Structured Outputs).
-- **Autoryzacja i kryptografia:** `bcryptjs` (koszt >= 12 rund), `jose` (podpisane JWT HS256 w ciasteczku `httpOnly`), natywny moduł Node `crypto` (`randomBytes` dla kodów zaproszeń).
+- **Autoryzacja i kryptografia:** `bcryptjs` (koszt >= 12 rund), `jose` (podpisane JWT HS256 w ciasteczku `httpOnly`), natywny moduł Node `crypto` (`randomBytes` dla kodów zaproszeń, `AES-256-GCM` + `HKDF-SHA256` dla szyfrowania indywidualnych kluczy OpenAI Rodzin).
 - **Warstwa AI:** Oficjalne SDK `openai` korzystające wyłącznie z **OpenAI Responses API** (`openai.responses.create`) oraz listowania modeli (`openai.models.list()`).
 - **Wdrożenie:** Wielostopniowy `Dockerfile` (Node 22 Alpine, użytkownik non-root) + `docker-compose.yml` z dwiema usługami (`app`, `db`).
 
@@ -36,7 +36,9 @@ mealPlaner/
 │       │   └── migration.sql
 │       ├── 20261207000000_family_diet_preferences/
 │       │   └── migration.sql
-│       └── 20261214000000_family_allowed_meat_types/
+│       ├── 20261214000000_family_allowed_meat_types/
+│       │   └── migration.sql
+│       └── 20261217000000_family_openai_api_key/
 │           └── migration.sql
 ├── public/
 │   ├── manifest.json
@@ -75,6 +77,7 @@ mealPlaner/
 │   │       │   └── me/route.ts
 │   │       ├── family/
 │   │       │   ├── route.ts           # GET dane rodziny, PATCH nazwa / ustawienia AI
+│   │       │   ├── ai-key/route.ts    # PUT/DELETE szyfrowany indywidualny klucz OpenAI Rodziny (OWNER)
 │   │       │   ├── preferences/route.ts # PATCH domyślne preferencje żywieniowe Rodziny
 │   │       │   ├── create/route.ts    # POST utworzenie nowej rodziny
 │   │       │   ├── join/route.ts      # POST dołączenie po kodzie zaproszenia
@@ -121,6 +124,8 @@ mealPlaner/
 │   └── lib/
 │       ├── prisma.ts                  # Singleton PrismaClient
 │       ├── env.ts                     # Walidacja zmiennych środowiskowych przez zod
+│       ├── crypto.ts                  # Szyfrowanie AES-256-GCM + HKDF-SHA256 dla kluczy OpenAI Rodzin
+│       ├── crypto.test.ts             # Testy jednostkowe szyfrowania AES-256-GCM (node --test)
 │       ├── auth.ts                    # Haszowanie bcryptjs, JWT jose, requireSession/requireFamilySession
 │       ├── session-token.ts           # Edge-safe podpisywanie i weryfikacja JWT (jose/jwt/*)
 │       ├── rate-limit.ts              # In-memory sliding window rate-limiter + ekstrakcja IP za Cloudflare
@@ -247,6 +252,9 @@ model Family {
   name                       String
   inviteCode                 String              @unique
   aiModel                    String?
+  openAiApiKeyEncrypted      String?             @db.Text
+  openAiApiKeyLast4          String?
+  openAiApiKeyUpdatedAt      DateTime?
   defaultDiets               String[]            @default(["STANDARD"])
   defaultServings            Int                 @default(4)
   defaultMeatPercent         Int                 @default(50)
@@ -418,7 +426,8 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 | `/api/auth/me` | `GET` | Sesja | Brak | Dane zalogowanego użytkownika oraz aktualnej Rodziny |
 | `/api/family/create` | `POST` | Sesja (`familyId == null`) | Tak (IP + User) | Utworzenie nowej Rodziny (wymaga `accessCode`, gdy ustawiono `REGISTRATION_ACCESS_CODE`) z losowym `inviteCode` i rolą `OWNER` |
 | `/api/family/join` | `POST` | Sesja (`familyId == null`) | Tak (IP + User) | Dołączenie do Rodziny po `inviteCode` z rolą `MEMBER` |
-| `/api/family` | `GET`, `PATCH` | Sesja + Rodzina (`PATCH`: `OWNER`) | Standardowy | Pobranie danych Rodziny/członków/preferencji; aktualizacja nazwy lub `aiModel` |
+| `/api/family` | `GET`, `PATCH` | Sesja + Rodzina (`PATCH`: `OWNER`) | Standardowy | Pobranie danych Rodziny/członków/preferencji/statusu klucza API; aktualizacja nazwy lub `aiModel` |
+| `/api/family/ai-key` | `PUT`, `DELETE` | `OWNER` | Tak (`FAMILY_AI_KEY`) | Zapis zaszyfrowanego (AES-256-GCM) indywidualnego klucza OpenAI Rodziny lub usunięcie i powrót do klucza serwera |
 | `/api/family/preferences` | `PATCH` | Sesja + Rodzina (`OWNER`/`MEMBER`) | Standardowy | Aktualizacja domyślnych preferencji żywieniowych Rodziny (`defaultDiets`, `defaultServings`, `defaultMeatPercent`, `defaultMeatScope`, `defaultAllowedMeatTypes`, `defaultFishPreference`, `defaultMeatlessOrFishFriday`) |
 | `/api/family/invite/rotate` | `POST` | `OWNER` | Tak (User) | Wygenerowanie nowego kryptograficznie losowego `inviteCode` |
 | `/api/family/members/[userId]` | `DELETE` | `OWNER` (lub `self` dla `MEMBER`) | Standardowy | Usunięcie członka z Rodziny lub opuszczenie Rodziny |
@@ -447,10 +456,13 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 
 ## 5. Architektura integracji z OpenAI Responses API
 
-### Fabryka klienta OpenAI (`getOpenAiClient`)
-- Endpointy AI nie korzystają bezpośrednio z globalnego singletona OpenAI, lecz wywołują `getOpenAiClient(familyId)` z `src/lib/ai/client.ts`.
-- W wersji v1 funkcja zwraca klienta skonfigurowanego serwerowym `process.env.OPENAI_API_KEY`.
-- Takie rozdzielenie pozwala w przyszłości bezinwazyjnie dodać obsługę zaszyfrowanego klucza `OPENAI_API_KEY` per Rodzina (wystarczy zmiana wewnątrz `getOpenAiClient(familyId)` bez modyfikacji endpointów).
+### Fabryka klienta OpenAI (`getOpenAiClient` / `getOpenAiClientWithSource`)
+- Endpointy AI nie korzystają bezpośrednio z globalnego singletona OpenAI, lecz wywołują `await getOpenAiClient(familyId)` (lub `await getOpenAiClientWithSource(familyId)`) z `src/lib/ai/client.ts`.
+- Funkcja sprawdza w bazie pole `Family.openAiApiKeyEncrypted` dla `familyId`:
+  - Jeśli Rodzina ma zapisany własny klucz, odszyfrowuje go w `src/lib/crypto.ts` (AES-256-GCM + HKDF-SHA256 z AAD = `family:<familyId>:openai-api-key`, z użyciem `ENCRYPTION_KEY` lub fallbacku opartego o `SESSION_SECRET`) i tworzy klienta OpenAI z tym kluczem (`keySource: "family"`).
+  - W przeciwnym razie (w tym dla wszystkich dotychczasowych i nowych Rodzin bez własnego klucza) używa domyślnego serwerowego `process.env.OPENAI_API_KEY` (`keySource: "server"`).
+  - Gdy ani Rodzina, ani serwer nie posiadają klucza, rzuca `AiConfigError` (`400`) z czytelnym komunikatem po polsku.
+- Wartość serwerowego `OPENAI_API_KEY` nigdy nie jest przekazywana do komponentów klienckich ani zwracana w odpowiedziach API (`FamilyAiKeySummary` zawiera wyłącznie bezpieczne metadane: `source`, `hasCustomKey`, `hasServerKey`, `customKeyLast4` wyłącznie dla `OWNER` przy własnym kluczu oraz `customKeyUpdatedAt`).
 
 ### Zasada wyboru modelu (`resolveAiModel`)
 1. Backend pobiera rekord `Family` po `session.familyId`.
@@ -534,7 +546,7 @@ flowchart LR
   - Etap 3 (`runner`): lekki obraz `node:22-alpine`, utworzony dedykowany użytkownik/grupa non-root (`nextjs:nodejs`, UID/GID `1001`), kopiowanie `.next/standalone`, `.next/static`, `public`, `prisma/` i klienta Prisma, `USER nextjs`, `EXPOSE 3000`.
 - **`docker-compose.yml`:**
   - Usługa `db`: `postgres:16-alpine`, zmienne `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, wolumen `pgdata:/var/lib/postgresql/data`, `healthcheck` (`pg_isready`), **brak sekcji `ports`** (baza dostępna wyłącznie w wewnętrznej sieci Dockera).
-  - Usługa `app`: `build: .`, port `${APP_PORT:-3000}:3000`, `depends_on: db (condition: service_healthy)`, zmienne z `.env` (`DATABASE_URL`, `SESSION_SECRET`, `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, `REGISTRATION_ACCESS_CODE`, `NODE_ENV=production`).
+  - Usługa `app`: `build: .`, port `${APP_PORT:-3000}:3000`, `depends_on: db (condition: service_healthy)`, zmienne z `.env` (`DATABASE_URL`, `SESSION_SECRET`, opcjonalne `ENCRYPTION_KEY`, `OPENAI_API_KEY`, `OPENAI_DEFAULT_MODEL`, `REGISTRATION_ACCESS_CODE`, `NODE_ENV=production`).
   - **Brak** kontenera `cloudflared`.
 - **Obsługa reverse proxy (`X-Forwarded-Proto`):**
   - Ponieważ TLS kończy się na Cloudflare / `cloudflared`, połączenie do kontenera `app` wewnątrz LAN odbywa się po HTTP.

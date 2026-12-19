@@ -2,6 +2,15 @@
 
 Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
 
+## [1.8.0] - 2026-12-17
+
+### Nowości
+- **Indywidualny klucz `OPENAI_API_KEY` per Rodzina:**
+  - Dodano bezpieczne przechowywanie własnego klucza API OpenAI dla każdej Rodziny (pola `openAiApiKeyEncrypted`, `openAiApiKeyLast4`, `openAiApiKeyUpdatedAt` na modelu `Family` z migracją `20261217000000_family_openai_api_key`).
+  - Wszystkie istniejące i nowe Rodziny domyślnie korzystają ze wspólnego klucza serwerowego `OPENAI_API_KEY` (który nigdy nie jest prezentowany ani ujawniany w aplikacji lub odpowiedziach API).
+  - Właściciel Rodziny (`OWNER`) może w zakładce **Rodzina → Ustawienia AI** zapisać lub podmienić własny klucz API (`PUT /api/family/ai-key`) oraz w dowolnym momencie przywrócić domyślny klucz serwera (`DELETE /api/family/ai-key`).
+  - Klucz Rodziny jest szyfrowany po stronie serwera algorytmem **AES-256-GCM** (`src/lib/crypto.ts`) z kluczem wyprowadzonym przez **HKDF-SHA256** (z opcjonalnej zmiennej `ENCRYPTION_KEY` lub z bezpiecznego fallbacku opartego o `SESSION_SECRET`) oraz AAD wiążącym szyfrogram z konkretnym `familyId`.
+
 ## [1.7.1] - 2026-12-14
 
 ### Poprawki

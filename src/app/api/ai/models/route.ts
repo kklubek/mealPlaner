@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
 import { AuthError, requireOwnerSession } from "@/lib/auth";
-import { getOpenAiClient } from "@/lib/ai/client";
+import { AiConfigError, getOpenAiClient } from "@/lib/ai/client";
 import { filterAndSortOpenAiModels, type RawOpenAiModel } from "@/lib/ai/models";
 import { apiError } from "@/lib/security";
 import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
@@ -36,7 +36,7 @@ export async function GET(): Promise<NextResponse> {
       );
     }
 
-    const client = getOpenAiClient(session.familyId);
+    const client = await getOpenAiClient(session.familyId);
     const page = await client.models.list();
     const rawModels: RawOpenAiModel[] = [];
 
@@ -54,10 +54,15 @@ export async function GET(): Promise<NextResponse> {
     if (error instanceof AuthError) {
       return apiError(error.message, error.status);
     }
+    if (error instanceof AiConfigError) {
+      return apiError(error.message, error.status);
+    }
     if (error instanceof OpenAI.APIError) {
       console.error(`[AI] Błąd OpenAI API (status=${error.status ?? "unknown"}) podczas pobierania modeli.`);
       return apiError(
-        "Nie udało się pobrać listy modeli z OpenAI. Sprawdź konfigurację klucza API na serwerze.",
+        error.status === 401
+          ? "Klucz API OpenAI został odrzucony (401). Sprawdź klucz w zakładce Rodzina → Ustawienia AI."
+          : "Nie udało się pobrać listy modeli z OpenAI. Sprawdź konfigurację klucza API w zakładce Rodzina → Ustawienia AI lub na serwerze.",
         502,
       );
     }

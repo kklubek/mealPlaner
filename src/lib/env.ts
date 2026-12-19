@@ -9,10 +9,10 @@ const sessionSecretSchema = z
   .string({ required_error: "Brak zmiennej SESSION_SECRET" })
   .min(32, "Zmienna SESSION_SECRET musi mieć co najmniej 32 znaki");
 
-const openAiApiKeySchema = z
-  .string({ required_error: "Brak zmiennej OPENAI_API_KEY" })
+const encryptionKeySchema = z
+  .string()
   .trim()
-  .min(1, "Zmienna OPENAI_API_KEY nie może być pusta");
+  .min(32, "Zmienna ENCRYPTION_KEY musi mieć co najmniej 32 znaki");
 
 const modelIdSchema = z
   .string()
@@ -20,18 +20,41 @@ const modelIdSchema = z
   .regex(/^[a-zA-Z0-9._:-]{2,100}$/, "Nieprawidłowy format ID modelu AI");
 
 let warnedMissingRegistrationCode = false;
+let warnedMissingEncryptionKey = false;
 
 export function getDatabaseUrl(): string {
   return databaseUrlSchema.parse(process.env.DATABASE_URL);
 }
 
-export function getSessionSecret(): Uint8Array {
-  const secret = sessionSecretSchema.parse(process.env.SESSION_SECRET);
-  return new TextEncoder().encode(secret);
+export function getSessionSecretRaw(): string {
+  return sessionSecretSchema.parse(process.env.SESSION_SECRET);
 }
 
-export function getOpenAiApiKey(): string {
-  return openAiApiKeySchema.parse(process.env.OPENAI_API_KEY);
+export function getSessionSecret(): Uint8Array {
+  return new TextEncoder().encode(getSessionSecretRaw());
+}
+
+export function getEncryptionKey(): string | null {
+  const raw = process.env.ENCRYPTION_KEY?.trim();
+  if (!raw) {
+    if (process.env.NODE_ENV === "production" && !warnedMissingEncryptionKey) {
+      warnedMissingEncryptionKey = true;
+      console.warn(
+        "[Security] ENCRYPTION_KEY nie jest ustawione — szyfrowanie kluczy OpenAI Rodzin używa klucza pochodnego z SESSION_SECRET (HKDF). Zaleca się ustawienie osobnego ENCRYPTION_KEY (min. 32 znaki).",
+      );
+    }
+    return null;
+  }
+  return encryptionKeySchema.parse(raw);
+}
+
+export function getServerOpenAiApiKey(): string | null {
+  const raw = process.env.OPENAI_API_KEY?.trim();
+  return raw ? raw : null;
+}
+
+export function hasServerOpenAiApiKey(): boolean {
+  return getServerOpenAiApiKey() !== null;
 }
 
 export function getDefaultOpenAiModel(): string | null {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { buildFamilyAiKeySummary } from "@/lib/ai/client";
 import { normalizeDietaryPreferences } from "@/lib/ai/meal-plan-protein";
 import { prisma } from "@/lib/prisma";
 import { AuthError, requireFamilySession, requireOwnerSession } from "@/lib/auth";
@@ -42,6 +43,9 @@ export async function GET(): Promise<NextResponse> {
         name: true,
         inviteCode: true,
         aiModel: true,
+        openAiApiKeyEncrypted: true,
+        openAiApiKeyLast4: true,
+        openAiApiKeyUpdatedAt: true,
         defaultDiets: true,
         defaultServings: true,
         defaultMeatPercent: true,
@@ -70,24 +74,34 @@ export async function GET(): Promise<NextResponse> {
     const defaultAiModel = getDefaultOpenAiModel();
     const effectiveAiModel = family.aiModel || defaultAiModel || null;
     const preferences = normalizeDietaryPreferences(family);
-
-    return NextResponse.json({
-      family: {
-        id: family.id,
-        name: family.name,
-        inviteCode: session.role === "OWNER" ? family.inviteCode : null,
-        aiModel: family.aiModel,
-        defaultAiModel,
-        effectiveAiModel,
-        preferences,
-        createdAt: family.createdAt,
-        members: family.members,
-      },
-      currentUser: {
-        id: session.userId,
-        role: session.role,
-      },
+    const aiKey = buildFamilyAiKeySummary({
+      hasEncryptedCustomKey: Boolean(family.openAiApiKeyEncrypted),
+      customKeyLast4: family.openAiApiKeyLast4,
+      customKeyUpdatedAt: family.openAiApiKeyUpdatedAt,
+      isOwner: session.role === "OWNER",
     });
+
+    return NextResponse.json(
+      {
+        family: {
+          id: family.id,
+          name: family.name,
+          inviteCode: session.role === "OWNER" ? family.inviteCode : null,
+          aiModel: family.aiModel,
+          defaultAiModel,
+          effectiveAiModel,
+          aiKey,
+          preferences,
+          createdAt: family.createdAt,
+          members: family.members,
+        },
+        currentUser: {
+          id: session.userId,
+          role: session.role,
+        },
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (error) {
     if (error instanceof AuthError) {
       return apiError(error.message, error.status);
