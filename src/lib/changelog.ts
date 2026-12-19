@@ -14,6 +14,21 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: "1.10.0",
+    date: "2026-12-19",
+    title: "Przenoszenie potraw, zamiana z bazy i regeneracja wpisu AI w kalendarzu",
+    summary:
+      "Na każdej karcie posiłku w Planerze (/plan) dostępne jest teraz menu akcji umożliwiające przenoszenie potraw między dniami (także przez Drag & Drop i zamianę miejscami), zamianę potrawy z domowej bazy oraz ponowną generację pojedynczego posiłku przez AI.",
+    added: [
+      "Przenoszenie i zamiana miejscami (Swap) potraw na inne dni i sloty przez modal MoveEntryDialog lub Drag & Drop na desktopie (POST /api/meal-plans/[id]/move), z automatycznym przenoszeniem powiązanego Dnia 2.",
+      "Zamiana zaplanowanej potrawy na inną z Książki kucharskiej (SwapDishFromDbDialog) z wyszukiwarką po nazwie i tagach, filtrami kategorii/slotu, podglądem ocen i białka oraz opcją aktualizacji Dnia 2 (rozszerzenie PATCH /api/meal-plans/[id]).",
+      "Ponowna generacja pojedynczego wpisu już po dodaniu do kalendarza (RegenerateEntryDialog, POST /api/ai/meal-plan/regenerate-entry i POST /api/meal-plans/[id]/apply-proposal) z podglądem przed zapisem, przyciskiem „Wylosuj inną” i domyślnym zapisem nowej potrawy w bazie bez usuwania starej.",
+    ],
+    improved: [
+      "Wydzielono wspólny moduł src/lib/ai/meal-plan-slot-swap.ts współdzielony przez Draft Auto-Planera (swap-slot) i regenerację pojedynczego wpisu w kalendarzu, a menu akcji kart posiłków (EntryActionsMenu) używa portalu createPortal odpornego na przycinanie na tabletach i małych ekranach.",
+    ],
+  },
+  {
     version: "1.9.0",
     date: "2026-12-19",
     title: "Ocenianie potraw przez członków Rodziny (1–5 gwiazdek)",

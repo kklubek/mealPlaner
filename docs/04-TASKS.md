@@ -312,3 +312,15 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Interfejs użytkownika (`src/components/shared/star-rating.tsx`, `src/components/dishes/dish-rating-dialog.tsx`, `src/components/dishes/dish-detail-client.tsx`, `src/components/dishes/dishes-list-client.tsx`, `src/components/plan/plan-client.tsx`, `src/components/plan/auto-planner-dialog.tsx`):** Gwiazdki 1–5 (bez komentarzy), karta „Oceny Rodziny” w `/dishes/[id]`, oceny, sortowanie i filtry w `/dishes`, szybkie ocenianie z kart posiłków w `/plan` oraz przełącznik progu minimalnej oceny w Auto-Planerze AI.
 - [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md`, `README.md`):** Podbicie wersji do `1.9.0`, wpis ADR-019 oraz aktualizacja architektury i README.
 - [x] **Weryfikacja końcowa:** `npx prisma validate`, `npx prisma generate`, `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.
+
+---
+
+## Usprawnienia po v1: Przenoszenie potraw, zamiana z bazy i regeneracja pojedynczego wpisu AI w kalendarzu
+
+- [x] **Specyfikacja (`docs/01-PRD.md`, `docs/04-TASKS.md`):** Dodanie User Stories (US-D3, US-D4, US-D5) i wymagań funkcjonalnych dla operacji na pojedynczych wpisach kalendarza.
+- [x] **Logika domenowa i testy jednostkowe (`src/lib/meal-plan-operations.ts`, `src/lib/meal-plan-operations.test.ts`, `package.json`):** Wykrywanie par 2-dniowych (`findPairedLeftoverEntry`), daty docelowej Dnia 2, kolizji/Swap (`findSwapCandidateInSlot`), filtrowania/sortowania potraw do zamiany (`filterAndSortDishesForSwap`) oraz testy `node --test`.
+- [x] **Wspólny silnik podmiany AI (`src/lib/ai/meal-plan-slot-swap.ts`, `src/app/api/ai/meal-plan/swap-slot/route.ts`):** Refaktoryzacja logiki podmiany pojedynczego slotu AI bez zmiany kontraktu API `swap-slot`.
+- [x] **Schematy Zod i endpointy API (`src/lib/ai/schemas.ts`, `src/lib/meal-plan-entry-dto.ts`, `PATCH /api/meal-plans/[id]`, `POST /api/meal-plans/[id]/move`, `POST /api/ai/meal-plan/regenerate-entry`, `POST /api/meal-plans/[id]/apply-proposal`):** Transakcyjne przenoszenie/Swap, zamiana z bazy z opcją Dnia 2, generacja pojedynczej propozycji AI (z rate-limitingiem i pełnym kontekstem tygodnia) oraz atomowy zapis propozycji z opcjonalnym utworzeniem `Dish`.
+- [x] **Interfejs użytkownika (`/plan`):** Menu akcji `EntryActionsMenu`, Drag & Drop na desktopie, `MoveEntryDialog`, `SwapDishFromDbDialog`, `RegenerateEntryDialog` oraz integracja w `PlanClient`, `PlanPage` i `types.ts`.
+- [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md`, `README.md`):** Podbicie wersji do `1.10.0`, wpis ADR-020 i aktualizacja architektury.
+- [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.

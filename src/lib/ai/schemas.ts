@@ -319,6 +319,7 @@ export const mealPlanEntryUpdateSchema = z
       .max(30, "Maksymalna liczba porcji to 30.")
       .optional(),
     isLeftover: z.boolean().optional(),
+    updatePairedLeftover: z.boolean().optional().default(false),
     notes: z
       .string()
       .trim()
@@ -347,6 +348,19 @@ export const mealPlanCopySchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Nieprawidłowy format daty docelowej.")
     .optional(),
   isLeftover: z.boolean().optional().default(true),
+});
+
+export const mealPlanMoveSchema = z.object({
+  targetDate: z
+    .string({ required_error: "Wybierz datę docelową." })
+    .regex(
+      /^\d{4}-\d{2}-\d{2}$/,
+      "Nieprawidłowy format daty docelowej (oczekiwano RRRR-MM-DD).",
+    ),
+  targetSlot: mealSlotSchema.optional(),
+  movePairedLeftover: z.boolean().optional().default(true),
+  swapWithEntryId: z.string().trim().min(1).nullable().optional().default(null),
+  isLeftover: z.boolean().optional(),
 });
 
 export const weeklyPlanSourceSchema = z.enum(["DB_ONLY", "MIXED", "AI_ONLY"]);
@@ -707,3 +721,80 @@ export type SwapDraftSlotRequestInput = z.infer<
   typeof swapDraftSlotRequestSchema
 >;
 export type AiSwapSlotOutput = z.infer<typeof aiSwapSlotOutputSchema>;
+
+export const regenerateMealPlanEntrySchema = z.object({
+  entryId: z
+    .string({ required_error: "Brak identyfikatora wpisu." })
+    .trim()
+    .min(1),
+  source: weeklyPlanSourceSchema.default("MIXED"),
+  cuisine: z.string().trim().max(60).optional().default(""),
+  diets: z.array(dietSchema).max(8).optional(),
+  meatPercent: z
+    .number({ invalid_type_error: "Udział mięsa musi być liczbą." })
+    .int("Udział mięsa musi być liczbą całkowitą.")
+    .min(0, "Udział mięsa nie może być mniejszy niż 0%.")
+    .max(100, "Udział mięsa nie może być większy niż 100%.")
+    .optional(),
+  meatScope: meatScopeSchema.optional(),
+  fishPreference: fishPreferenceSchema.optional(),
+  desiredProteinType: desiredProteinTypeSchema.optional().default("ANY"),
+  allowedMeatTypes: z.array(meatTypeSchema).max(8).optional(),
+  meatlessOrFishFriday: z.boolean().optional(),
+  avoidLast14Days: z.boolean().optional().default(true),
+  minRatingThreshold: minRatingThresholdSchema.nullable().optional().default(null),
+  notes: z
+    .string()
+    .trim()
+    .max(500, "Dodatkowe uwagi mogą mieć maksymalnie 500 znaków.")
+    .optional()
+    .default(""),
+  excludeTitles: z
+    .array(z.string().trim().min(1).max(120))
+    .max(50, "Przekroczono limit wykluczonych tytułów.")
+    .optional()
+    .default([]),
+});
+
+export const applyRegeneratedProposalSchema = z.object({
+  sourceType: z.enum(["FROM_DB", "AI_NEW"]),
+  dishId: z.string().trim().min(1).nullable().optional().default(null),
+  saveNewDishToLibrary: z.boolean().optional().default(true),
+  updatePairedLeftover: z.boolean().optional().default(true),
+  servings: z
+    .number({ invalid_type_error: "Liczba porcji musi być liczbą." })
+    .int("Liczba porcji musi być liczbą całkowitą.")
+    .min(1, "Minimalna liczba porcji to 1.")
+    .max(30, "Maksymalna liczba porcji to 30.")
+    .optional(),
+  notes: z
+    .string()
+    .trim()
+    .max(500, "Notatka może mieć maksymalnie 500 znaków.")
+    .nullable()
+    .optional()
+    .transform((value) =>
+      value === undefined ? undefined : value && value.length > 0 ? value : null,
+    ),
+  newDish: z
+    .object({
+      name: z.string().trim().min(2).max(120),
+      category: dishCategorySchema,
+      defaultServings: z.number().int().min(1).max(30).default(4),
+      prepTimeMinutes: z.number().int().min(1).max(600).nullable().optional(),
+      instructions: z.string().trim().max(20000).nullable().optional(),
+      tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+      ingredients: z.array(ingredientInputSchema).max(100).default([]),
+    })
+    .nullable()
+    .optional()
+    .default(null),
+});
+
+export type MealPlanMoveInput = z.infer<typeof mealPlanMoveSchema>;
+export type RegenerateMealPlanEntryInput = z.infer<
+  typeof regenerateMealPlanEntrySchema
+>;
+export type ApplyRegeneratedProposalInput = z.infer<
+  typeof applyRegeneratedProposalSchema
+>;

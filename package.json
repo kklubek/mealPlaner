@@ -1,6 +1,6 @@
 {
   "name": "planer-posilkow",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "author": "Krzysztof Klubek (kklubek)",
   "license": "AGPL-3.0-only",
   "private": true,
@@ -9,7 +9,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --experimental-strip-types --test src/lib/shopping-aggregator.test.ts src/lib/ai/meal-plan-diversity.test.ts src/lib/ai/meal-plan-protein.test.ts src/lib/ai/responses.test.ts src/lib/meal-plan-schedule.test.ts src/lib/safe-fetch.test.ts src/lib/recipe-parser.test.ts src/lib/crypto.test.ts src/lib/dish-ratings.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/shopping-aggregator.test.ts src/lib/ai/meal-plan-diversity.test.ts src/lib/ai/meal-plan-protein.test.ts src/lib/ai/responses.test.ts src/lib/meal-plan-schedule.test.ts src/lib/meal-plan-operations.test.ts src/lib/safe-fetch.test.ts src/lib/recipe-parser.test.ts src/lib/crypto.test.ts src/lib/dish-ratings.test.ts",
     "typecheck": "tsc --noEmit",
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",

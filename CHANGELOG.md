@@ -2,6 +2,22 @@
 
 Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
 
+## [1.10.0] - 2026-12-19
+
+### Nowości
+- **Przenoszenie potraw w kalendarzu na inne dni i sloty (`/plan`):**
+  - Dodano menu akcji na każdej karcie posiłku (`EntryActionsMenu` z portalem `createPortal` odpornym na przycinanie w widoku tabletowym i kartach) oraz modal **„Przenieś posiłek”** (`MoveEntryDialog`) z szybkim paskiem 7 dni bieżącego tygodnia, wyborem dowolnej daty i docelowego slotu.
+  - Dodano wykrywanie kolizji w docelowym dniu i slocie z wyborem **„Zamień miejscami”** (atomowy Swap w transakcji `prisma.$transaction`) albo **„Dodaj obok”**, a także domyślnie włączone wspólne przenoszenie powiązanego **Dnia 2** (`isLeftover`).
+  - Dodano obsługę przeciągania **Drag & Drop** na desktopie (`md+`) z podświetleniem kolumny docelowej (przy kolizji lub parze 2-dniowej automatycznie otwiera modal z wybraną datą docelową).
+  - Dodano endpoint `POST /api/meal-plans/[id]/move` oraz współdzieloną logikę operacji na kalendarzu (`src/lib/meal-plan-operations.ts` + testy jednostkowe `src/lib/meal-plan-operations.test.ts`).
+- **Zamiana zaplanowanej potrawy na inną z domowej bazy (`/plan`):**
+  - Dodano modal **„Zamień potrawę z bazy”** (`SwapDishFromDbDialog`) z wyszukiwarką po nazwie i tagach, filtrami kategorii (domyślnie „Pasujące do slotu”), podglądem typu białka, czasu przygotowania i średniej oceny (`★`), zachowaniem liczby porcji (z szybkim przyciskiem domyślnych porcji nowej potrawy) oraz opcją kaskadowej aktualizacji powiązanego **Dnia 2**.
+  - Rozszerzono `PATCH /api/meal-plans/[id]` o opcjonalną flagę `updatePairedLeftover` oraz zwrot `updatedEntries` (z pełną kompatybilnością wsteczną pola `entry`).
+- **Ponowna generacja pojedynczego wpisu przez AI już po dodaniu do kalendarza (`/plan`):**
+  - Wydzielono wspólny silnik podmiany pojedynczego slotu AI do `src/lib/ai/meal-plan-slot-swap.ts` (bez zmian w kontrakcie `POST /api/ai/meal-plan/swap-slot`).
+  - Dodano endpointy `POST /api/ai/meal-plan/regenerate-entry` (uwzględniający preferencje Rodziny, pozostałe posiłki z tego samego tygodnia, historię 14 dni, oceny oraz limity `AI_BURST` / `AI_HOURLY`) i `POST /api/meal-plans/[id]/apply-proposal` (atomowe zastosowanie propozycji, opcjonalny zapis nowej potrawy AI w Książce kucharskiej bez usuwania starej oraz aktualizacja powiązanego Dnia 2).
+  - Dodano 2-etapowy modal **„Wygeneruj ponownie z AI”** (`RegenerateEntryDialog`) z podglądem składników i instrukcji przed zapisem, wielokrotnym losowaniem (**„Wylosuj inną”**), zwijanymi filtrami preferencji i natychmiastowym dopisaniem nowo utworzonej potrawy do listy wyboru w kalendarzu.
+
 ## [1.9.0] - 2026-12-19
 
 ### Nowości

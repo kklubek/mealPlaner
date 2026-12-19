@@ -97,7 +97,8 @@ mealPlaner/
 │   │       │   └── meal-plan/
 │   │       │       ├── route.ts       # GET aktywne zadanie, POST zlecenie planu w tle (202)
 │   │       │       ├── [jobId]/route.ts # GET status zadania i wynik Draftu AI
-│   │       │       └── swap-slot/route.ts # POST podmiana pojedynczego slotu Draftu przez AI
+│   │       │       ├── swap-slot/route.ts # POST podmiana pojedynczego slotu Draftu przez AI
+│   │       │       └── regenerate-entry/route.ts # POST ponowna generacja pojedynczego wpisu z kalendarza (podgląd AI)
 │   │       ├── dishes/
 │   │       │   ├── route.ts           # GET lista z filtrami i ocenami, POST nowa potrawa
 │   │       │   └── [id]/
@@ -105,7 +106,10 @@ mealPlaner/
 │   │       │       └── rating/route.ts # PUT/DELETE ocena potrawy (1–5 gwiazdek) bieżącego użytkownika
 │   │       ├── meal-plans/
 │   │       │   ├── route.ts           # GET zakres dat, POST wpis
-│   │       │   ├── [id]/route.ts      # PATCH, DELETE wpis
+│   │       │   ├── [id]/
+│   │       │   │   ├── route.ts       # PATCH (+ opcja updatePairedLeftover), DELETE wpis
+│   │       │   │   ├── move/route.ts  # POST przenoszenie / zamiana miejscami (Swap) + Dzień 2
+│   │       │   │   └── apply-proposal/route.ts # POST atomowe zastosowanie propozycji AI (+ opcjonalny zapis Dish)
 │   │       │   ├── copy/route.ts      # POST kopiowanie posiłku na kolejny dzień
 │   │       │   └── commit-draft/route.ts # POST transakcyjne zatwierdzenie planu AI
 │   │       └── shopping-lists/
@@ -149,6 +153,7 @@ mealPlaner/
 │       │   ├── meal-plan-protein.ts   # Klasyfikacja potraw (MEAT/FISH/VEGETARIAN + 8 gatunków mięsa), filtr mięs i kalkulator bilansu białek
 │       │   ├── meal-plan-protein.test.ts # Testy jednostkowe modułu bilansu białek (node --test)
 │       │   ├── meal-plan-runner.ts    # Wykonanie zadań Auto-Planera w tle + wygaszanie + parseStoredDraft
+│       │   ├── meal-plan-slot-swap.ts # Wspólny silnik podmiany pojedynczego slotu AI (Draft + kalendarz)
 │       │   ├── recipe-instructions.ts # Rozwijanie szczegółowych przepisów krok po kroku wyłącznie z istniejących składników
 │       │   ├── responses.ts           # Wspólny wrapper OpenAI Responses API (retry przy max_output_tokens, reasoning.effort=low, fallbacki)
 │       │   ├── responses.test.ts      # Testy jednostkowe wrappera Responses API (node --test)
@@ -159,6 +164,9 @@ mealPlaner/
 │       ├── dish-ratings.test.ts       # Testy jednostkowe modułu ocen (node --test)
 │       ├── meal-plan-schedule.ts      # Wyznaczanie pierwszego wolnego dnia dla wybranych slotów
 │       ├── meal-plan-schedule.test.ts # Testy jednostkowe planowania dat startowych (node --test)
+│       ├── meal-plan-operations.ts    # Wykrywanie par 2-dniowych, kolizji Swap oraz filtrowanie/sortowanie zamiany potraw
+│       ├── meal-plan-operations.test.ts # Testy jednostkowe operacji na kalendarzu (node --test)
+│       ├── meal-plan-entry-dto.ts     # Wspólny serializer MealPlanEntry -> MealPlanEntryDto z ratingSummary
 │       ├── date-utils.ts              # Czyste helpery dat UTC (YYYY-MM-DD) i polskie nazwy dni
 │       ├── utils.ts                   # Helper cn() (clsx + tailwind-merge)
 │       ├── ui-theme.ts                # Spójna mapa kolorów i ikon domenowych (sloty, kategorie, działy)
@@ -468,11 +476,14 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 | `/api/ai/ideas` | `GET`, `POST` | Sesja + Rodzina | Tak (Family) | `GET`: sprawdzenie aktywnego zadania w tle; `POST`: zlecenie 5 pomysłów AI w tle (`202 Accepted` + `jobId`, `409` przy aktywnym zadaniu) |
 | `/api/ai/ideas/[jobId]` | `GET` | Sesja + Rodzina | Brak (polling) | Pobranie statusu zadania (`PENDING` / `COMPLETED` / `FAILED`) i wygenerowanych pomysłów z `Cache-Control: no-store` |
 | `/api/meal-plans` | `GET`, `POST` | Sesja + Rodzina | Standardowy | Pobranie kalendarza z zakresu dat; dodanie wpisu posiłku |
-| `/api/meal-plans/[id]` | `PATCH`, `DELETE` | Sesja + Rodzina | Standardowy | Zmiana porcji, flagi `isLeftover`, daty/slotu lub usunięcie wpisu |
+| `/api/meal-plans/[id]` | `PATCH`, `DELETE` | Sesja + Rodzina | Standardowy | Zmiana porcji, flagi `isLeftover`, daty/slotu, podmiana `dishId` (z opcją `updatePairedLeftover` dla Dnia 2) lub usunięcie wpisu |
+| `/api/meal-plans/[id]/move` | `POST` | Sesja + Rodzina | Standardowy | Transakcyjne przeniesienie wpisu na inny dzień/slot, atomowa zamiana miejscami (`swapWithEntryId`) oraz opcjonalne przesunięcie powiązanego Dnia 2 |
+| `/api/meal-plans/[id]/apply-proposal` | `POST` | Sesja + Rodzina | Standardowy | Transakcyjne zastosowanie wygenerowanej propozycji AI dla wpisu (z opcjonalnym utworzeniem nowej potrawy `Dish` w bazie i aktualizacją Dnia 2) |
 | `/api/meal-plans/copy` | `POST` | Sesja + Rodzina | Standardowy | Skopiowanie wpisu na kolejny dzień (opcjonalnie z `isLeftover = true`) |
 | `/api/ai/meal-plan` | `GET`, `POST` | Sesja + Rodzina | Tak (Family) | `GET`: sprawdzenie aktywnego zadania w tle; `POST`: zlecenie wygenerowania Draftu planu w tle (`202 Accepted` + `jobId`, `409` przy aktywnym zadaniu) |
 | `/api/ai/meal-plan/[jobId]` | `GET` | Sesja + Rodzina | Brak (polling) | Pobranie statusu zadania (`PENDING` / `COMPLETED` / `FAILED`) i gotowego Draftu z `Cache-Control: no-store` |
 | `/api/ai/meal-plan/swap-slot` | `POST` | Sesja + Rodzina | Tak (Family) | Wygenerowanie alternatywnej propozycji AI dla pojedynczego slotu w Drafcie z uwzględnieniem reszty planu i historii |
+| `/api/ai/meal-plan/regenerate-entry` | `POST` | Sesja + Rodzina | Tak (Family) | Wygenerowanie podglądu alternatywnej propozycji AI dla istniejącego wpisu w kalendarzu (z kontekstem tygodnia i preferencji Rodziny) |
 | `/api/meal-plans/commit-draft` | `POST` | Sesja + Rodzina | Standardowy (oraz AI przy `expandNewDishInstructions`) | Transakcyjne zapisanie nowości AI (opcjonalne, z opcją równoległego rozwinięcia szczegółowych przepisów przed transakcją bez zmiany składników) oraz wpisów w kalendarzu |
 | `/api/shopping-lists` | `GET`, `POST` | Sesja + Rodzina | Standardowy | Lista zakupów Rodziny oraz wygenerowanie nowej listy z agregacją składników |
 | `/api/shopping-lists/[id]` | `GET`, `DELETE` | Sesja + Rodzina | Standardowy | Pobranie pozycji listy (dla pollingu w Trybie Sklepu) oraz usunięcie listy |

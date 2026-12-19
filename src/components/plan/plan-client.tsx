@@ -8,13 +8,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Copy,
+  GripVertical,
   Minus,
   Plus,
   ShoppingCart,
   Sparkles,
   Star,
-  Trash2,
 } from "lucide-react";
 import type { FamilyDietaryPreferences } from "@/lib/ai/meal-plan-protein";
 import {
@@ -51,7 +50,16 @@ import {
   AutoPlannerDialog,
   type AutoPlanBackgroundStatus,
 } from "@/components/plan/auto-planner-dialog";
+import { EntryActionsMenu } from "@/components/plan/entry-actions-menu";
+import { MoveEntryDialog } from "@/components/plan/move-entry-dialog";
+import { RegenerateEntryDialog } from "@/components/plan/regenerate-entry-dialog";
+import { SwapDishFromDbDialog } from "@/components/plan/swap-dish-from-db-dialog";
 import { DishRatingDialog } from "@/components/dishes/dish-rating-dialog";
+import {
+  findPairedLeftoverEntry,
+  findSwapCandidateInSlot,
+  normalizeEntryDateString,
+} from "@/lib/meal-plan-operations";
 import type {
   DishOptionDto,
   MealPlanEntryDto,
@@ -131,6 +139,23 @@ export function PlanClient({
   const [copyIsLeftover, setCopyIsLeftover] = React.useState(true);
   const [isCopying, setIsCopying] = React.useState(false);
 
+  // Move / swap from DB / regenerate AI dialogs state
+  const [moveState, setMoveState] = React.useState<{
+    entry: MealPlanEntryDto;
+    initialTargetDate: string | null;
+  } | null>(null);
+  const [swapDbEntry, setSwapDbEntry] = React.useState<MealPlanEntryDto | null>(
+    null,
+  );
+  const [regenerateEntry, setRegenerateEntry] =
+    React.useState<MealPlanEntryDto | null>(null);
+
+  // Desktop drag-and-drop state
+  const [draggedEntryId, setDraggedEntryId] = React.useState<string | null>(
+    null,
+  );
+  const [dragOverDate, setDragOverDate] = React.useState<string | null>(null);
+
   // Auto-planner AI dialog state
   const [autoPlannerOpen, setAutoPlannerOpen] = React.useState(false);
   const [autoPlanBgStatus, setAutoPlanBgStatus] =
@@ -176,6 +201,165 @@ export function PlanClient({
 
   const weekDates = React.useMemo(() => getWeekDates(weekMonday), [weekMonday]);
   const weekSunday = React.useMemo(() => addDays(weekMonday, 6), [weekMonday]);
+
+  function mergeUpdatedEntries(updatedEntries: MealPlanEntryDto[]) {
+    if (updatedEntries.length === 0) {
+      return;
+    }
+    const updatedMap = new Map(updatedEntries.map((item) => [item.id, item]));
+    const weekSet = new Set(weekDates);
+
+    setEntries((prev) => {
+      const remaining = prev.filter((item) => !updatedMap.has(item.id));
+      const additions = updatedEntries.filter((item) =>
+        weekSet.has(normalizeEntryDateString(item.date)),
+      );
+      return [...remaining, ...additions];
+    });
+  }
+
+  function appendCreatedDish(createdDish: DishOptionDto | null) {
+    if (!createdDish) {
+      return;
+    }
+    setDishOptions((prev) => {
+      if (prev.some((dish) => dish.id === createdDish.id)) {
+        return prev;
+      }
+      return [...prev, createdDish].sort((a, b) =>
+        a.name.localeCompare(b.name, "pl", { sensitivity: "base" }),
+      );
+    });
+  }
+
+  async function quickMoveEntry(entry: MealPlanEntryDto, targetDate: string) {
+    const previousEntries = entries;
+    const entryTitle = entry.dish?.name ?? entry.customTitle ?? "Posiłek";
+    setStatusMessage(null);
+    setEntries((prev) =>
+      prev.map((item) =>
+        item.id === entry.id ? { ...item, date: targetDate } : item,
+      ),
+    );
+
+    try {
+      const response = await fetch(
+        `/api/meal-plans/${encodeURIComponent(entry.id)}/move`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            targetDate,
+            targetSlot: entry.slot,
+            movePairedLeftover: false,
+            swapWithEntryId: null,
+          }),
+        },
+      );
+      const data = (await response.json().catch(() => null)) as {
+        entries?: MealPlanEntryDto[];
+        error?: string;
+      } | null;
+
+      if (!response.ok || !data?.entries) {
+        setEntries(previousEntries);
+        setStatusMessage({
+          type: "destructive",
+          text: data?.error ?? "Nie udało się przenieść posiłku.",
+        });
+        return;
+      }
+
+      mergeUpdatedEntries(data.entries);
+      setStatusMessage({
+        type: "success",
+        text: `Przeniesiono „${entryTitle}” na ${formatPolishDayMonth(targetDate)}.`,
+      });
+    } catch {
+      setEntries(previousEntries);
+      setStatusMessage({
+        type: "destructive",
+        text: "Błąd połączenia z serwerem podczas przenoszenia posiłku.",
+      });
+    }
+  }
+
+  function handleCardDragStart(
+    event: React.DragEvent<HTMLDivElement>,
+    entry: MealPlanEntryDto,
+  ) {
+    setDraggedEntryId(entry.id);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", entry.id);
+  }
+
+  function handleCardDragEnd() {
+    setDraggedEntryId(null);
+    setDragOverDate(null);
+  }
+
+  function handleDayDragOver(
+    event: React.DragEvent<HTMLDivElement>,
+    dateStr: string,
+  ) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    if (dragOverDate !== dateStr) {
+      setDragOverDate(dateStr);
+    }
+  }
+
+  function handleDayDragLeave(
+    event: React.DragEvent<HTMLDivElement>,
+    dateStr: string,
+  ) {
+    const related = event.relatedTarget as Node | null;
+    if (related && event.currentTarget.contains(related)) {
+      return;
+    }
+    if (dragOverDate === dateStr) {
+      setDragOverDate(null);
+    }
+  }
+
+  function handleDayDrop(
+    event: React.DragEvent<HTMLDivElement>,
+    targetDate: string,
+  ) {
+    event.preventDefault();
+    const droppedId =
+      event.dataTransfer.getData("text/plain") || draggedEntryId;
+    setDraggedEntryId(null);
+    setDragOverDate(null);
+
+    if (!droppedId) {
+      return;
+    }
+
+    const source = entries.find((item) => item.id === droppedId);
+    if (!source) {
+      return;
+    }
+
+    if (normalizeEntryDateString(source.date) === targetDate) {
+      return;
+    }
+
+    const paired = findPairedLeftoverEntry(source, entries);
+    const collision = findSwapCandidateInSlot(
+      source.id,
+      targetDate,
+      source.slot,
+      entries,
+    );
+
+    if (paired || collision) {
+      setMoveState({ entry: source, initialTargetDate: targetDate });
+      return;
+    }
+
+    void quickMoveEntry(source, targetDate);
+  }
   const currentWeekScheduledSlots = React.useMemo(
     () =>
       entries.map((entry) => ({
@@ -412,27 +596,49 @@ export function PlanClient({
     const slotTheme = MEAL_SLOT_THEME[entry.slot];
     const SlotIcon = slotTheme.icon;
 
+    const isDragging = draggedEntryId === entry.id;
+
     return (
       <div
         key={entry.id}
-        className="group relative overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] pl-3.5 pr-2.5 py-2.5 shadow-[0_1px_2px_rgba(28,25,23,0.04)] transition-all hover:border-stone-300 hover:shadow-sm"
+        draggable={compact}
+        onDragStart={
+          compact ? (event) => handleCardDragStart(event, entry) : undefined
+        }
+        onDragEnd={compact ? handleCardDragEnd : undefined}
+        className={cn(
+          "group relative rounded-xl border border-[var(--border)] bg-[var(--card)] pl-3.5 pr-2 py-2.5 shadow-[0_1px_2px_rgba(28,25,23,0.04)] transition-all hover:border-stone-300 hover:shadow-sm",
+          compact && "md:cursor-grab md:active:cursor-grabbing",
+          isDragging && "opacity-45 ring-2 ring-[var(--primary)]/40",
+        )}
       >
         <span
           aria-hidden="true"
-          className={cn("absolute top-0 bottom-0 left-0 w-1", slotTheme.barClass)}
+          className={cn(
+            "absolute top-0 bottom-0 left-0 w-1 rounded-l-xl",
+            slotTheme.barClass,
+          )}
         />
 
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-1">
-            <span
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold",
-                slotTheme.badgeClass,
-              )}
-            >
-              <SlotIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
-              {compact ? slotTheme.shortLabel : MEAL_SLOT_LABELS[entry.slot]}
-            </span>
+            <div className="flex min-w-0 items-center gap-1">
+              {compact ? (
+                <GripVertical
+                  aria-hidden="true"
+                  className="hidden h-3.5 w-3.5 shrink-0 text-stone-300 transition-colors group-hover:text-stone-400 md:inline-flex"
+                />
+              ) : null}
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                  slotTheme.badgeClass,
+                )}
+              >
+                <SlotIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {compact ? slotTheme.shortLabel : MEAL_SLOT_LABELS[entry.slot]}
+              </span>
+            </div>
             {entry.isLeftover ? (
               <Badge
                 variant="warning"
@@ -531,24 +737,23 @@ export function PlanClient({
             </div>
 
             <div className="flex items-center gap-0.5">
-              <button
-                type="button"
-                title="Kopiuj na kolejny dzień (na 2 dni)"
-                aria-label="Kopiuj na kolejny dzień"
-                onClick={() => openCopyModal(entry)}
-                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
-              >
-                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                title="Usuń z kalendarza"
-                aria-label="Usuń z kalendarza"
-                onClick={() => handleDeleteEntry(entry.id)}
-                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-red-50 hover:text-[var(--destructive)]"
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
+              <EntryActionsMenu
+                mealTitle={title}
+                onMove={() => {
+                  setStatusMessage(null);
+                  setMoveState({ entry, initialTargetDate: null });
+                }}
+                onSwapFromDb={() => {
+                  setStatusMessage(null);
+                  setSwapDbEntry(entry);
+                }}
+                onRegenerateAi={() => {
+                  setStatusMessage(null);
+                  setRegenerateEntry(entry);
+                }}
+                onCopy={() => openCopyModal(entry)}
+                onDelete={() => handleDeleteEntry(entry.id)}
+              />
             </div>
           </div>
         </div>
@@ -559,15 +764,21 @@ export function PlanClient({
   function renderDayColumn(dateStr: string, columnClassName: string) {
     const dayEntries = entriesByDate.get(dateStr) ?? [];
     const isToday = dateStr === todayStr;
+    const isDragTarget = dragOverDate === dateStr && draggedEntryId !== null;
 
     return (
       <div
         key={dateStr}
+        onDragOver={(event) => handleDayDragOver(event, dateStr)}
+        onDragLeave={(event) => handleDayDragLeave(event, dateStr)}
+        onDrop={(event) => handleDayDrop(event, dateStr)}
         className={cn(
-          "flex min-h-[290px] flex-col rounded-2xl border p-2.5 transition-colors",
-          isToday
-            ? "border-[var(--primary)]/50 bg-[var(--accent)]/40 shadow-[0_2px_10px_rgba(21,128,61,0.06)]"
-            : "border-[var(--border)] bg-[var(--surface-subtle)]/70",
+          "flex min-h-[290px] flex-col rounded-2xl border p-2.5 transition-all",
+          isDragTarget
+            ? "border-[var(--primary)] bg-[var(--accent)]/70 ring-2 ring-[var(--primary)]/35"
+            : isToday
+              ? "border-[var(--primary)]/50 bg-[var(--accent)]/40 shadow-[0_2px_10px_rgba(21,128,61,0.06)]"
+              : "border-[var(--border)] bg-[var(--surface-subtle)]/70",
           columnClassName,
         )}
       >
@@ -1141,6 +1352,48 @@ export function PlanClient({
         }
         currentUserId={currentUserId}
         onRated={handleDishRated}
+      />
+
+      {/* Modal przenoszenia / zamiany miejscami posiłku */}
+      <MoveEntryDialog
+        entry={moveState?.entry ?? null}
+        initialTargetDate={moveState?.initialTargetDate ?? null}
+        weekDates={weekDates}
+        allWeekEntries={entries}
+        onClose={() => setMoveState(null)}
+        onMoved={({ updatedEntries, message }) => {
+          mergeUpdatedEntries(updatedEntries);
+          setStatusMessage({ type: "success", text: message });
+        }}
+      />
+
+      {/* Modal zamiany potrawy z domowej bazy */}
+      <SwapDishFromDbDialog
+        entry={swapDbEntry}
+        allWeekEntries={entries}
+        dishes={dishOptions}
+        onClose={() => setSwapDbEntry(null)}
+        onSwapped={({ updatedEntries, message }) => {
+          mergeUpdatedEntries(updatedEntries);
+          setStatusMessage({ type: "success", text: message });
+        }}
+        onOpenRegenerateAi={(target) => {
+          setRegenerateEntry(target);
+        }}
+      />
+
+      {/* Modal ponownej generacji pojedynczego wpisu przez AI */}
+      <RegenerateEntryDialog
+        entry={regenerateEntry}
+        allWeekEntries={entries}
+        dishes={dishOptions}
+        familyPreferences={familyPreferences}
+        onClose={() => setRegenerateEntry(null)}
+        onApplied={({ updatedEntries, createdDish, message }) => {
+          appendCreatedDish(createdDish);
+          mergeUpdatedEntries(updatedEntries);
+          setStatusMessage({ type: "success", text: message });
+        }}
       />
     </div>
   );

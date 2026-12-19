@@ -35,6 +35,7 @@ export interface DishSummaryDto {
 
 export interface DishOptionDto extends DishSummaryDto {
   proteinType: ProteinType;
+  tags: string[];
 }
 
 export interface MealPlanEntryDto {

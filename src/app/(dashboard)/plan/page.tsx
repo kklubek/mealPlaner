@@ -132,6 +132,7 @@ export default async function PlanPage() {
       tags: dish.tags,
       ingredients: dish.ingredients,
     }),
+    tags: dish.tags,
     ratingSummary: computeDishRatingSummary(dish.ratings, session.userId),
   }));
 
