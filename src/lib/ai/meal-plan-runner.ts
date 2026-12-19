@@ -48,11 +48,16 @@ import {
   mealSlotSchema,
   meatScopeSchema,
   meatTypeSchema,
+  minRatingThresholdSchema,
   proteinTypeSchema,
   shoppingCategorySchema,
   weeklyPlanSourceSchema,
   type WeeklyPlanRequestInput,
 } from "@/lib/ai/schemas";
+import {
+  computeDishRatingSummary,
+  isDishAllowedByMinRating,
+} from "@/lib/dish-ratings";
 import {
   addDays,
   formatUtcDate,
@@ -103,6 +108,7 @@ function buildSystemInstructions(
     recipeConcisenessRule,
     "Jeśli meatlessOrFishFriday=true, na każdy dzień o nazwie Piątek zaplanuj wyłącznie dania bezmięsne lub rybne.",
     "Jeśli avoidLast14Days=true, bezwzględnie unikaj potraw z recentMeals oraz z familyDishes z lastUsedDate w ostatnich 14 dniach (chyba że w trybie DB_ONLY brakuje innych pasujących opcji), a także NIE proponuj ich bliskich wariantów o tym samym głównym składniku lub stylu — analizuj pola keyIngredients oraz tags w recentMeals.",
+    "Oceny Rodziny: elementy w familyDishes zawierają średnią ocenę averageRating (1–5 lub null gdy nieocenione) oraz liczbę głosów ratingsCount. W trybach DB_ONLY i MIXED preferuj wyżej oceniane potrawy z bazy (szczególnie >= 4.0) oraz unikaj bardzo nisko ocenianych (<= 2.0), o ile inne pasujące opcje są dostępne. Przy tworzeniu nowości AI_NEW inspiruj się kierunkiem smakowym najwyżej ocenionych dań z familyDishes.",
     "Bezwzględnie unikaj tytułów z tablicy excludeTitles oraz potraw z rejectedDraftDishes (chyba że w trybie DB_ONLY brakuje innych opcji w bazie). Analizuj pola keyIngredients, tags i category w rejectedDraftDishes i NIE proponuj ich bliskich wariantów ani „kuzynów” (np. innej wersji tej samej zupy o tej samej bazie warzywnej, tego samego połączenia białko+sos pod inną nazwą ani drobnych przeróbek odrzuconej potrawy).",
     regenerationRule,
     "Ściśle przestrzegaj wytycznych białkowych z obiektu proteinGuidance (zarówno dla nowych potraw w newDishes — przypisując im poprawne proteinType: MEAT, FISH lub VEGETARIAN — jak i dla potraw z familyDishes, które mają już przypisane proteinType):",
@@ -144,6 +150,7 @@ const storedGenerationConfigSchema = z.object({
   allowedMeatTypes: z.array(meatTypeSchema).max(8),
   meatlessOrFishFriday: z.boolean(),
   avoidLast14Days: z.boolean(),
+  minRatingThreshold: minRatingThresholdSchema.nullable().optional().default(null),
   notes: z.string().max(500),
 });
 
@@ -167,6 +174,8 @@ export interface FamilyPlanningDish {
   defaultServings: number;
   prepTimeMinutes: number | null;
   keyIngredients: string[];
+  averageRating: number | null;
+  ratingsCount: number;
 }
 
 export interface FamilyPlanningContext {
@@ -286,6 +295,10 @@ export async function fetchFamilyPlanningContext(
           select: { name: true, shoppingCategory: true },
           take: 20,
         },
+        ratings: {
+          where: { familyId },
+          select: { score: true },
+        },
       },
     }),
     prisma.mealPlanEntry.findMany({
@@ -319,28 +332,33 @@ export async function fetchFamilyPlanningContext(
     }),
   ]);
 
-  const dishes: FamilyPlanningDish[] = rawDishes.map((dish) => ({
-    id: dish.id,
-    name: dish.name,
-    category: dish.category,
-    proteinType: classifyDishProteinType({
+  const dishes: FamilyPlanningDish[] = rawDishes.map((dish) => {
+    const ratingSummary = computeDishRatingSummary(dish.ratings);
+    return {
+      id: dish.id,
       name: dish.name,
-      tags: dish.tags,
-      ingredients: dish.ingredients,
-    }),
-    meatTypes: classifyDishMeatTypes({
-      name: dish.name,
-      tags: dish.tags,
-      ingredients: dish.ingredients,
-    }),
-    tags: dish.tags.slice(0, 6),
-    defaultServings: dish.defaultServings,
-    prepTimeMinutes: dish.prepTimeMinutes,
-    keyIngredients: extractKeyIngredients(
-      dish.ingredients.map((ing) => ing.name),
-      4,
-    ),
-  }));
+      category: dish.category,
+      proteinType: classifyDishProteinType({
+        name: dish.name,
+        tags: dish.tags,
+        ingredients: dish.ingredients,
+      }),
+      meatTypes: classifyDishMeatTypes({
+        name: dish.name,
+        tags: dish.tags,
+        ingredients: dish.ingredients,
+      }),
+      tags: dish.tags.slice(0, 6),
+      defaultServings: dish.defaultServings,
+      prepTimeMinutes: dish.prepTimeMinutes,
+      keyIngredients: extractKeyIngredients(
+        dish.ingredients.map((ing) => ing.name),
+        4,
+      ),
+      averageRating: ratingSummary.averageScore,
+      ratingsCount: ratingSummary.ratingsCount,
+    };
+  });
 
   const dishById = new Map(dishes.map((dish) => [dish.id, dish]));
   const lastUsedByDishId = new Map<string, string>();
@@ -477,7 +495,32 @@ export async function executeMealPlanJob(args: {
         ? []
         : normalizeAllowedMeatTypes(params.allowedMeatTypes);
 
-    const meatEligibleDishes = context.dishes.filter((dish) =>
+    const effectiveMinRatingThreshold =
+      params.source === "AI_ONLY" ? null : params.minRatingThreshold;
+
+    const ratingEligibleDishes = context.dishes.filter((dish) =>
+      isDishAllowedByMinRating(dish.averageRating, effectiveMinRatingThreshold),
+    );
+
+    const compatibleCategories = new Set<DishCategory>();
+    for (const slot of params.slots) {
+      for (const category of SLOT_COMPATIBLE_CATEGORIES[slot]) {
+        compatibleCategories.add(category);
+      }
+    }
+
+    if (params.source === "DB_ONLY" && effectiveMinRatingThreshold !== null) {
+      const hasMatchingCompatibleDish = ratingEligibleDishes.some((dish) =>
+        compatibleCategories.has(dish.category),
+      );
+      if (!hasMatchingCompatibleDish) {
+        throw new JobGenerationError(
+          `Brak potraw w bazie spełniających minimalną ocenę ${effectiveMinRatingThreshold} ★ dla wybranych slotów. Obniż próg oceny, wyłącz filtr lub wybierz tryb „Miks”.`,
+        );
+      }
+    }
+
+    const meatEligibleDishes = ratingEligibleDishes.filter((dish) =>
       isDishAllowedByMeatTypes(
         {
           name: dish.name,
@@ -504,8 +547,8 @@ export async function executeMealPlanJob(args: {
     };
     const exactMeatEligibleDishes =
       effectiveAllowedMeatTypes.length === 0
-        ? context.dishes
-        : context.dishes.filter(isDishMeatEligible);
+        ? ratingEligibleDishes
+        : ratingEligibleDishes.filter(isDishMeatEligible);
     void meatEligibleDishes;
 
     const mixingGuidance = computeMixingGuidance({
@@ -515,7 +558,7 @@ export async function executeMealPlanJob(args: {
       cookTwoDaysForSoupsAndOnePot: params.cookTwoDaysForSoupsAndOnePot,
       avoidLast14Days: params.avoidLast14Days,
       dishes:
-        params.source === "MIXED" ? exactMeatEligibleDishes : context.dishes,
+        params.source === "MIXED" ? exactMeatEligibleDishes : ratingEligibleDishes,
       recentlyUsedDishIds: context.recentlyUsedDishIds,
       excludeTitles,
     });
@@ -523,13 +566,6 @@ export async function executeMealPlanJob(args: {
     const targetDayStrings = getDateRangeList(params.startDate, params.daysCount);
     const validDateSet = new Set(targetDayStrings);
     const validSlotSet = new Set(params.slots);
-
-    const compatibleCategories = new Set<DishCategory>();
-    for (const slot of params.slots) {
-      for (const category of SLOT_COMPATIBLE_CATEGORIES[slot]) {
-        compatibleCategories.add(category);
-      }
-    }
     const excludedLowerSet = new Set(
       excludeTitles.map((title) =>
         title.trim().replace(/\s+/g, " ").toLowerCase(),
@@ -583,7 +619,7 @@ export async function executeMealPlanJob(args: {
       params.source === "AI_ONLY"
         ? []
         : shuffleArray(
-            context.dishes.filter((dish) => {
+            ratingEligibleDishes.filter((dish) => {
               if (shouldFilterDisallowedMeatFromDb && !isDishMeatEligible(dish)) {
                 return false;
               }
@@ -612,6 +648,8 @@ export async function executeMealPlanJob(args: {
               keyIngredients: dish.keyIngredients,
               defaultServings: dish.defaultServings,
               prepTimeMinutes: dish.prepTimeMinutes,
+              averageRating: dish.averageRating,
+              ratingsCount: dish.ratingsCount,
               lastUsedDate: context.lastUsedByDishId.get(dish.id) ?? null,
               ...(params.source === "DB_ONLY" && !shouldFilterExcludedFromDb
                 ? { excludedInPreviousVariant: excludedLowerSet.has(normalizedName) }
@@ -646,6 +684,7 @@ export async function executeMealPlanJob(args: {
         cookTwoDaysForSoupsAndOnePot: params.cookTwoDaysForSoupsAndOnePot,
         meatlessOrFishFriday: proteinGuidance.meatlessOrFishFriday,
         avoidLast14Days: params.avoidLast14Days,
+        minRatingThreshold: effectiveMinRatingThreshold,
       },
       notes: params.notes,
       excludeTitles,
@@ -753,6 +792,14 @@ export async function executeMealPlanJob(args: {
         if (!ownedDish) {
           continue;
         }
+        if (
+          !isDishAllowedByMinRating(
+            ownedDish.averageRating,
+            effectiveMinRatingThreshold,
+          )
+        ) {
+          continue;
+        }
         normalizedEntries.push({
           date: entry.date,
           slot: entry.slot,
@@ -813,6 +860,7 @@ export async function executeMealPlanJob(args: {
         allowedMeatTypes: effectiveAllowedMeatTypes,
         meatlessOrFishFriday: proteinGuidance.meatlessOrFishFriday,
         avoidLast14Days: params.avoidLast14Days,
+        minRatingThreshold: effectiveMinRatingThreshold,
         notes: params.notes,
       },
     };

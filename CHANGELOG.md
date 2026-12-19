@@ -2,6 +2,16 @@
 
 Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
 
+## [1.9.0] - 2026-12-19
+
+### Nowości
+- **Ocenianie potraw (1–5 gwiazdek per użytkownik, bez komentarzy):**
+  - Dodano model `DishRating` w bazie danych (migracja `20261219000000_dish_ratings` z ograniczeniem `CHECK (score >= 1 AND score <= 5)` i `@@unique([dishId, userId])`), zachowujący oceny historyczne po opuszczeniu lub usunięciu członka z Rodziny.
+  - Dodano endpointy `PUT /api/dishes/[id]/rating` oraz `DELETE /api/dishes/[id]/rating` (filtrowane po `session.familyId` i `session.userId`), rozszerzono odpowiedzi `/api/dishes`, `/api/dishes/[id]` i `/api/meal-plans*` o `ratingSummary` (oraz listę ocen domowników w szczegółach potrawy).
+  - Dodano współdzielone komponenty `StarRatingDisplay`, `StarRatingRow`, `StarRatingInput` (`src/components/shared/star-rating.tsx`) oraz modal szybkiej oceny `DishRatingDialog` (`src/components/dishes/dish-rating-dialog.tsx`).
+  - W widoku szczegółów potrawy (`/dishes/[id]`) dodano sekcję **„Twoja ocena”** (1-klikowy zapis i usunięcie oceny) oraz listę **„Oceny domowników”**, w bazie potraw (`/dishes`) dodano odznaki średniej i własnej oceny, sortowanie (`Najwyżej oceniane`, `Najniżej oceniane`, `Alfabetycznie`) oraz filtry (`Ulubione (4+ ★)`, `Bez mojej oceny`), a w Planerze Posiłków (`/plan`) szybkie ocenianie bezpośrednio z kart posiłków i podgląd średnich ocen przy wyborze potraw.
+  - Zintegrowano oceny z AI: Auto-Planer AI i `swap-slot` otrzymały `averageRating` / `ratingsCount` oraz nowy przełącznik **„Pomijaj potrawy ocenione poniżej progu”** (`2 ★`–`5 ★`, przy zachowaniu potraw bez ocen, persystowany w `generationConfig`), a Generator Pomysłów AI w trybie *„Bazuj na moich smakach”* priorytetyzuje potrawy ocenione.
+
 ## [1.8.0] - 2026-12-17
 
 ### Nowości

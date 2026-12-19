@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireFamilySession } from "@/lib/auth";
+import { computeDishRatingSummary } from "@/lib/dish-ratings";
 import {
   classifyDishProteinType,
   normalizeDietaryPreferences,
@@ -62,6 +63,10 @@ export default async function PlanPage() {
             category: true,
             defaultServings: true,
             prepTimeMinutes: true,
+            ratings: {
+              where: { familyId: session.familyId },
+              select: { userId: true, score: true },
+            },
           },
         },
       },
@@ -82,6 +87,10 @@ export default async function PlanPage() {
             shoppingCategory: true,
           },
         },
+        ratings: {
+          where: { familyId: session.familyId },
+          select: { userId: true, score: true },
+        },
       },
     }),
   ]);
@@ -97,7 +106,19 @@ export default async function PlanPage() {
     servings: entry.servings,
     isLeftover: entry.isLeftover,
     notes: entry.notes,
-    dish: entry.dish,
+    dish: entry.dish
+      ? {
+          id: entry.dish.id,
+          name: entry.dish.name,
+          category: entry.dish.category,
+          defaultServings: entry.dish.defaultServings,
+          prepTimeMinutes: entry.dish.prepTimeMinutes,
+          ratingSummary: computeDishRatingSummary(
+            entry.dish.ratings,
+            session.userId,
+          ),
+        }
+      : null,
   }));
 
   const dishOptions: DishOptionDto[] = dishes.map((dish) => ({
@@ -111,6 +132,7 @@ export default async function PlanPage() {
       tags: dish.tags,
       ingredients: dish.ingredients,
     }),
+    ratingSummary: computeDishRatingSummary(dish.ratings, session.userId),
   }));
 
   return (
@@ -120,6 +142,7 @@ export default async function PlanPage() {
       initialEntries={initialEntries}
       dishes={dishOptions}
       familyPreferences={familyPreferences}
+      currentUserId={session.userId}
     />
   );
 }

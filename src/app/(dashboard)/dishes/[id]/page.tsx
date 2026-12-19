@@ -1,5 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 import { requireFamilySession } from "@/lib/auth";
+import {
+  computeDishRatingSummary,
+  type DishRatingItemDto,
+} from "@/lib/dish-ratings";
 import { prisma } from "@/lib/prisma";
 import { DishDetailClient } from "@/components/dishes/dish-detail-client";
 import type { DishDto } from "@/components/dishes/types";
@@ -29,12 +33,31 @@ export default async function DishDetailPage({ params }: DishDetailPageProps) {
       ingredients: {
         orderBy: { id: "asc" },
       },
+      ratings: {
+        where: { familyId: session.familyId },
+        orderBy: { updatedAt: "desc" },
+        select: {
+          userId: true,
+          score: true,
+          updatedAt: true,
+          user: {
+            select: { name: true },
+          },
+        },
+      },
     },
   });
 
   if (!dish) {
     notFound();
   }
+
+  const ratings: DishRatingItemDto[] = dish.ratings.map((row) => ({
+    userId: row.userId,
+    userName: row.user.name,
+    score: row.score,
+    updatedAt: row.updatedAt.toISOString(),
+  }));
 
   const initialDish: DishDto = {
     id: dish.id,
@@ -52,9 +75,16 @@ export default async function DishDetailPage({ params }: DishDetailPageProps) {
       unit: item.unit,
       shoppingCategory: item.shoppingCategory,
     })),
+    ratingSummary: computeDishRatingSummary(dish.ratings, session.userId),
+    ratings,
     createdAt: dish.createdAt.toISOString(),
     updatedAt: dish.updatedAt.toISOString(),
   };
 
-  return <DishDetailClient initialDish={initialDish} />;
+  return (
+    <DishDetailClient
+      initialDish={initialDish}
+      currentUserId={session.userId}
+    />
+  );
 }

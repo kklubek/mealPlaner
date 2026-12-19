@@ -3,6 +3,7 @@ import type {
   IngredientUnit,
   ShoppingCategory,
 } from "@prisma/client";
+import type { DishRatingItemDto, DishRatingSummary } from "@/lib/dish-ratings";
 
 export interface IngredientDto {
   id?: string;
@@ -22,6 +23,8 @@ export interface DishDto {
   sourceUrl: string | null;
   tags: string[];
   ingredients: IngredientDto[];
+  ratingSummary: DishRatingSummary;
+  ratings?: DishRatingItemDto[];
   createdAt: string;
   updatedAt: string;
 }

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { AuthError, requireFamilySession } from "@/lib/auth";
 import { addDays, formatUtcDate, parseUtcDate } from "@/lib/date-utils";
 import { apiError } from "@/lib/security";
+import { computeDishRatingSummary } from "@/lib/dish-ratings";
 import { mealPlanCopySchema } from "@/lib/ai/schemas";
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -46,7 +47,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const sourceDateStr = formatUtcDate(source.date);
     const targetDateStr = parsed.data.targetDate ?? addDays(sourceDateStr, 1);
 
-    const copied = await prisma.mealPlanEntry.create({
+    const rawCopied = await prisma.mealPlanEntry.create({
       data: {
         familyId: session.familyId,
         dishId: source.dishId,
@@ -65,10 +66,31 @@ export async function POST(request: Request): Promise<NextResponse> {
             category: true,
             defaultServings: true,
             prepTimeMinutes: true,
+            ratings: {
+              where: { familyId: session.familyId },
+              select: { userId: true, score: true },
+            },
           },
         },
       },
     });
+
+    const copied = {
+      ...rawCopied,
+      dish: rawCopied.dish
+        ? {
+            id: rawCopied.dish.id,
+            name: rawCopied.dish.name,
+            category: rawCopied.dish.category,
+            defaultServings: rawCopied.dish.defaultServings,
+            prepTimeMinutes: rawCopied.dish.prepTimeMinutes,
+            ratingSummary: computeDishRatingSummary(
+              rawCopied.dish.ratings,
+              session.userId,
+            ),
+          }
+        : null,
+    };
 
     return NextResponse.json({ entry: copied }, { status: 201 });
   } catch (error) {

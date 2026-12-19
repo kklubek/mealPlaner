@@ -14,6 +14,18 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: "1.9.0",
+    date: "2026-12-19",
+    title: "Ocenianie potraw przez członków Rodziny (1–5 gwiazdek)",
+    summary:
+      "Każdy domownik może teraz oceniać potrawy w skali 1–5 gwiazdek zarówno w szczegółach przepisu, jak i bezpośrednio z kalendarza, a Auto-Planer AI pozwala pomijać nisko oceniane dania.",
+    added: [
+      "Model DishRating (1–5 gwiazdek, bez komentarzy) z zachowaniem ocen historycznych po opuszczeniu Rodziny oraz endpointy PUT / DELETE /api/dishes/[id]/rating.",
+      "Sekcja „Twoja ocena” i lista „Oceny domowników” w szczegółach potrawy (/dishes/[id]), sortowanie i filtry ocen w bazie potraw (/dishes) oraz szybkie ocenianie z kart posiłków w Planerze (/plan).",
+      "Przełącznik „Pomijaj potrawy ocenione poniżej progu” (2 ★ – 5 ★, z zachowaniem potraw nieocenionych) w Auto-Planerze AI i podmianie slotów (swap-slot) oraz priorytetyzacja ocenionych dań w profilu smaków Generatora Pomysłów AI.",
+    ],
+  },
+  {
     version: "1.8.0",
     date: "2026-12-17",
     title: "Indywidualny klucz API OpenAI dla każdej Rodziny",

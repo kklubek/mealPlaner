@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireFamilySession } from "@/lib/auth";
+import { computeDishRatingSummary } from "@/lib/dish-ratings";
 import { prisma } from "@/lib/prisma";
 import { DishesListClient } from "@/components/dishes/dishes-list-client";
 import type { DishDto } from "@/components/dishes/types";
@@ -20,6 +21,10 @@ export default async function DishesPage() {
     include: {
       ingredients: {
         orderBy: { id: "asc" },
+      },
+      ratings: {
+        where: { familyId: session.familyId },
+        select: { userId: true, score: true },
       },
     },
   });
@@ -45,6 +50,7 @@ export default async function DishesPage() {
         unit: item.unit,
         shoppingCategory: item.shoppingCategory,
       })),
+      ratingSummary: computeDishRatingSummary(dish.ratings, session.userId),
       createdAt: dish.createdAt.toISOString(),
       updatedAt: dish.updatedAt.toISOString(),
     };

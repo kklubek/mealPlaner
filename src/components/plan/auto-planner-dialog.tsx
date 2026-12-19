@@ -11,9 +11,14 @@ import {
   Plus,
   RefreshCw,
   Sparkles,
+  Star,
   Trash2,
 } from "lucide-react";
 import { dedupeTitles } from "@/lib/ai/meal-plan-diversity";
+import {
+  MIN_RATING_THRESHOLD_OPTIONS,
+  type MinRatingThreshold,
+} from "@/lib/dish-ratings";
 import {
   computeProteinGuidance,
   formatProteinPreviewSummary,
@@ -232,6 +237,9 @@ export function AutoPlannerDialog({
     familyPreferences.defaultMeatlessOrFishFriday,
   );
   const [avoidLast14Days, setAvoidLast14Days] = React.useState(true);
+  const [skipLowRated, setSkipLowRated] = React.useState(false);
+  const [minRatingThreshold, setMinRatingThreshold] =
+    React.useState<MinRatingThreshold>(3);
   const [notes, setNotes] = React.useState("");
 
   const [isGenerating, setIsGenerating] = React.useState(false);
@@ -285,6 +293,16 @@ export function AutoPlannerDialog({
         setFishPreference(cfg.fishPreference);
         setMeatlessFriday(cfg.meatlessOrFishFriday);
         setAvoidLast14Days(cfg.avoidLast14Days);
+        if (
+          typeof cfg.minRatingThreshold === "number" &&
+          cfg.minRatingThreshold >= 2 &&
+          cfg.minRatingThreshold <= 5
+        ) {
+          setSkipLowRated(true);
+          setMinRatingThreshold(cfg.minRatingThreshold as MinRatingThreshold);
+        } else {
+          setSkipLowRated(false);
+        }
         setNotes(cfg.notes);
         if (cfg.meatPercent > 0 && !isVegetarianOrVeganDiets(cfg.diets)) {
           setAllowedMeatTypes(cfg.allowedMeatTypes);
@@ -790,6 +808,8 @@ export function AutoPlannerDialog({
           cookTwoDaysForSoupsAndOnePot: cookTwoDays,
           meatlessOrFishFriday: isStrictVege ? false : meatlessFriday,
           avoidLast14Days,
+          minRatingThreshold:
+            source !== "AI_ONLY" && skipLowRated ? minRatingThreshold : null,
           notes: notes.trim(),
           excludeTitles,
         }),
@@ -971,6 +991,8 @@ export function AutoPlannerDialog({
           allowedMeatTypes: isStrictVege || meatPercent === 0 ? [] : allowedMeatTypes,
           meatlessOrFishFriday: isStrictVege ? false : meatlessFriday,
           avoidLast14Days,
+          minRatingThreshold:
+            source !== "AI_ONLY" && skipLowRated ? minRatingThreshold : null,
           notes: notes.trim(),
           currentDishName: entry.dishName,
           otherDraftDishes,
@@ -1527,6 +1549,63 @@ export function AutoPlannerDialog({
                 onCheckedChange={setAvoidLast14Days}
               />
             </div>
+            <div className="space-y-2 border-t border-[var(--border)]/60 pt-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <Label
+                  htmlFor="rule-skip-low-rated"
+                  className="text-xs sm:text-sm"
+                >
+                  Pomijaj potrawy ocenione poniżej progu
+                </Label>
+                <Switch
+                  id="rule-skip-low-rated"
+                  disabled={isGenerating || source === "AI_ONLY"}
+                  checked={source !== "AI_ONLY" && skipLowRated}
+                  onCheckedChange={setSkipLowRated}
+                />
+              </div>
+              {source === "AI_ONLY" ? (
+                <p className="text-[11px] text-[var(--muted-foreground)]">
+                  Filtr ocen dotyczy wyłącznie potraw z domowej bazy Rodziny.
+                </p>
+              ) : skipLowRated ? (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {MIN_RATING_THRESHOLD_OPTIONS.map((option) => {
+                      const isSelected = minRatingThreshold === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          disabled={isGenerating}
+                          onClick={() => setMinRatingThreshold(option.value)}
+                          className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                            isSelected
+                              ? "border-amber-400 bg-amber-100 text-amber-950"
+                              : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
+                          }`}
+                        >
+                          <Star
+                            className={`h-3 w-3 ${
+                              isSelected
+                                ? "fill-amber-500 text-amber-600"
+                                : "text-stone-400"
+                            }`}
+                            aria-hidden="true"
+                          />
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-[var(--muted-foreground)]">
+                    Dotyczy potraw z bazy Rodziny (pominięte poniżej{" "}
+                    {minRatingThreshold} ★). Potrawy bez ocen nadal będą brane pod
+                    uwagę.
+                  </p>
+                </div>
+              ) : null}
+            </div>
           </div>
 
           <div className="space-y-1.5">
@@ -1600,6 +1679,11 @@ export function AutoPlannerDialog({
                     {allowedMeatTypes
                       .map((mt) => MEAT_TYPE_LABELS[mt])
                       .join(", ")}
+                  </span>
+                ) : null}
+                {source !== "AI_ONLY" && skipLowRated ? (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                    Min. ocena z bazy: {minRatingThreshold}+ ★
                   </span>
                 ) : null}
               </div>

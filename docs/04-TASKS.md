@@ -300,3 +300,15 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Interfejs użytkownika (`src/components/family/family-settings-client.tsx`):** Wyświetlanie źródła klucza (bez pokazywania klucza serwerowego), formularz zapisu/podmiany własnego klucza oraz okno potwierdzenia powrotu do domyślnego klucza serwera.
 - [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/`, `README.md`):** Podbicie wersji do `1.8.0`, aktualizacja ADR-010 / ADR-018, dokumentacji bezpieczeństwa i README.
 - [x] **Weryfikacja końcowa:** `npx prisma validate`, `npx prisma generate`, `npm test`, `npx tsc --noEmit`, `npm run lint`, `npm run build` oraz sprawdzenie braku wycieku klucza serwerowego / szyfrogramu.
+
+---
+
+## Usprawnienia po v1: Ocenianie potraw przez członków Rodziny
+
+- [x] **Baza danych (`prisma/schema.prisma`, `prisma/migrations/20261219000000_dish_ratings/migration.sql`):** Dodanie modelu `DishRating` (1–5 gwiazdek, bez komentarzy, `@@unique([dishId, userId])`, `CHECK (score >= 1 AND score <= 5)`, indeksy po `familyId`, zachowanie ocen historycznych po odejściu członka z Rodziny) oraz walidacja i generacja klienta Prisma.
+- [x] **Logika domenowa ocen i testy (`src/lib/dish-ratings.ts`, `src/lib/dish-ratings.test.ts`, `package.json`):** Obliczanie podsumowania ocen (`averageScore`, `ratingsCount`, `myScore`), filtr progu `isDishAllowedByMinRating`, sortowanie, polskie etykiety i odmiana oraz testy jednostkowe w `npm test`.
+- [x] **Schematy Zod i endpointy API (`src/lib/ai/schemas.ts`, `src/app/api/dishes/[id]/rating/route.ts`, `src/app/api/dishes/*`, `src/app/api/meal-plans/*`, strony SSR):** Nowe endpointy `PUT`/`DELETE /api/dishes/[id]/rating` oraz dołączenie `ratingSummary` (i listy ocen domowników w `/dishes/[id]`) z pełną izolacją po `session.familyId`.
+- [x] **Integracja ocen z AI (`src/lib/ai/meal-plan-runner.ts`, `src/app/api/ai/meal-plan/swap-slot/route.ts`, `src/lib/ai/ideas-runner.ts`):** Przekazywanie `averageRating` i `ratingsCount` do AI, obsługa twardego filtra `minRatingThreshold` w Auto-Planerze i `swap-slot` (z zachowaniem potraw nieocenionych) oraz zapisywanie progu w `generationConfig`.
+- [x] **Interfejs użytkownika (`src/components/shared/star-rating.tsx`, `src/components/dishes/dish-rating-dialog.tsx`, `src/components/dishes/dish-detail-client.tsx`, `src/components/dishes/dishes-list-client.tsx`, `src/components/plan/plan-client.tsx`, `src/components/plan/auto-planner-dialog.tsx`):** Gwiazdki 1–5 (bez komentarzy), karta „Oceny Rodziny” w `/dishes/[id]`, oceny, sortowanie i filtry w `/dishes`, szybkie ocenianie z kart posiłków w `/plan` oraz przełącznik progu minimalnej oceny w Auto-Planerze AI.
+- [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md`, `README.md`):** Podbicie wersji do `1.9.0`, wpis ADR-019 oraz aktualizacja architektury i README.
+- [x] **Weryfikacja końcowa:** `npx prisma validate`, `npx prisma generate`, `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.

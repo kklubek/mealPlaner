@@ -13,9 +13,14 @@ import {
   Plus,
   ShoppingCart,
   Sparkles,
+  Star,
   Trash2,
 } from "lucide-react";
 import type { FamilyDietaryPreferences } from "@/lib/ai/meal-plan-protein";
+import {
+  formatPolishAverageScore,
+  type DishRatingSummary,
+} from "@/lib/dish-ratings";
 import {
   addDays,
   formatPolishDayMonth,
@@ -46,6 +51,7 @@ import {
   AutoPlannerDialog,
   type AutoPlanBackgroundStatus,
 } from "@/components/plan/auto-planner-dialog";
+import { DishRatingDialog } from "@/components/dishes/dish-rating-dialog";
 import type {
   DishOptionDto,
   MealPlanEntryDto,
@@ -57,6 +63,7 @@ interface PlanClientProps {
   initialEntries: MealPlanEntryDto[];
   dishes: DishOptionDto[];
   familyPreferences: FamilyDietaryPreferences;
+  currentUserId: string;
 }
 
 function normalizeEntryDate(value: string): string {
@@ -87,6 +94,7 @@ export function PlanClient({
   initialEntries,
   dishes,
   familyPreferences,
+  currentUserId,
 }: PlanClientProps) {
   const [weekMonday, setWeekMonday] = React.useState(initialMonday);
   const [selectedMobileDate, setSelectedMobileDate] = React.useState(() => {
@@ -95,6 +103,10 @@ export function PlanClient({
   });
 
   const [entries, setEntries] = React.useState<MealPlanEntryDto[]>(initialEntries);
+  const [dishOptions, setDishOptions] = React.useState<DishOptionDto[]>(dishes);
+  React.useEffect(() => {
+    setDishOptions(dishes);
+  }, [dishes]);
   const [isLoadingWeek, setIsLoadingWeek] = React.useState(false);
   const [statusMessage, setStatusMessage] = React.useState<{
     type: "success" | "destructive";
@@ -124,6 +136,44 @@ export function PlanClient({
   const [autoPlanBgStatus, setAutoPlanBgStatus] =
     React.useState<AutoPlanBackgroundStatus>(null);
 
+  // Quick rating dialog state
+  const [ratingTarget, setRatingTarget] = React.useState<{
+    dishId: string;
+    dishName: string;
+    summary: DishRatingSummary;
+  } | null>(null);
+
+  function handleDishRated(dishId: string, nextSummary: DishRatingSummary) {
+    setEntries((prev) =>
+      prev.map((item) =>
+        item.dish && item.dish.id === dishId
+          ? {
+              ...item,
+              dish: {
+                ...item.dish,
+                ratingSummary: nextSummary,
+              },
+            }
+          : item,
+      ),
+    );
+    setDishOptions((prev) =>
+      prev.map((dish) =>
+        dish.id === dishId
+          ? {
+              ...dish,
+              ratingSummary: nextSummary,
+            }
+          : dish,
+      ),
+    );
+    setRatingTarget((prev) =>
+      prev && prev.dishId === dishId
+        ? { ...prev, summary: nextSummary }
+        : prev,
+    );
+  }
+
   const weekDates = React.useMemo(() => getWeekDates(weekMonday), [weekMonday]);
   const weekSunday = React.useMemo(() => addDays(weekMonday, 6), [weekMonday]);
   const currentWeekScheduledSlots = React.useMemo(
@@ -152,10 +202,10 @@ export function PlanClient({
   const filteredAddDishes = React.useMemo(() => {
     const q = addDishSearch.trim().toLowerCase();
     if (!q) {
-      return dishes;
+      return dishOptions;
     }
-    return dishes.filter((dish) => dish.name.toLowerCase().includes(q));
-  }, [dishes, addDishSearch]);
+    return dishOptions.filter((dish) => dish.name.toLowerCase().includes(q));
+  }, [dishOptions, addDishSearch]);
 
   async function loadWeek(targetMonday: string) {
     setIsLoadingWeek(true);
@@ -195,7 +245,7 @@ export function PlanClient({
     setAddDate(dateStr);
     setAddSlot("MAIN");
     setAddDishSearch("");
-    const firstDish = dishes[0];
+    const firstDish = dishOptions[0];
     setAddDishId(firstDish?.id ?? "");
     setAddServings(String(firstDish?.defaultServings ?? 4));
     setAddIsLeftover(false);
@@ -407,16 +457,54 @@ export function PlanClient({
                 {title}
               </p>
             )}
-            {entry.dish?.prepTimeMinutes ? (
-              <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] tabular-nums text-[var(--muted-foreground)]">
-                <Clock className="h-3 w-3" aria-hidden="true" />
-                {entry.dish.prepTimeMinutes} min
-              </p>
-            ) : !entry.dish ? (
+            {entry.dish ? (
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                {entry.dish.prepTimeMinutes ? (
+                  <p className="inline-flex items-center gap-1 text-[11px] tabular-nums text-[var(--muted-foreground)]">
+                    <Clock className="h-3 w-3" aria-hidden="true" />
+                    {entry.dish.prepTimeMinutes} min
+                  </p>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRatingTarget({
+                      dishId: entry.dish!.id,
+                      dishName: entry.dish!.name,
+                      summary: entry.dish!.ratingSummary,
+                    })
+                  }
+                  title={
+                    entry.dish.ratingSummary.averageScore !== null
+                      ? `Ocena Rodziny: ${formatPolishAverageScore(entry.dish.ratingSummary.averageScore)}/5 (${entry.dish.ratingSummary.ratingsCount}) — kliknij, aby ocenić`
+                      : "Oceń tę potrawę"
+                  }
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums transition-colors",
+                    entry.dish.ratingSummary.averageScore !== null
+                      ? "bg-amber-50 text-amber-900 hover:bg-amber-100"
+                      : "text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-amber-700",
+                  )}
+                >
+                  <Star
+                    className={cn(
+                      "h-3 w-3 shrink-0",
+                      entry.dish.ratingSummary.averageScore !== null
+                        ? "fill-amber-400 text-amber-500"
+                        : "text-stone-400",
+                    )}
+                    aria-hidden="true"
+                  />
+                  {entry.dish.ratingSummary.averageScore !== null
+                    ? formatPolishAverageScore(entry.dish.ratingSummary.averageScore)
+                    : "Oceń"}
+                </button>
+              </div>
+            ) : (
               <p className="mt-0.5 text-[10px] text-[var(--muted-foreground)]">
                 Wpis tymczasowy (bez zapisu w bazie)
               </p>
-            ) : null}
+            )}
           </div>
 
           <div className="flex items-center justify-between gap-1 pt-0.5">
@@ -825,7 +913,7 @@ export function PlanClient({
         title="Dodaj posiłek do planu"
         description="Wybierz dzień, porę posiłku oraz potrawę z domowej bazy."
       >
-        {dishes.length === 0 ? (
+        {dishOptions.length === 0 ? (
           <div className="space-y-4">
             <p className="text-sm text-[var(--muted-foreground)]">
               Domowa baza potraw jest jeszcze pusta. Możesz dodać pierwszą potrawę w Książce
@@ -877,7 +965,7 @@ export function PlanClient({
                 onChange={(event) => {
                   const nextQuery = event.target.value;
                   setAddDishSearch(nextQuery);
-                  const firstMatch = dishes.find((d) =>
+                  const firstMatch = dishOptions.find((d) =>
                     d.name.toLowerCase().includes(nextQuery.trim().toLowerCase()),
                   );
                   if (firstMatch) {
@@ -898,7 +986,7 @@ export function PlanClient({
                 onChange={(event) => {
                   const nextId = event.target.value;
                   setAddDishId(nextId);
-                  const found = dishes.find((d) => d.id === nextId);
+                  const found = dishOptions.find((d) => d.id === nextId);
                   if (found) {
                     setAddServings(String(found.defaultServings));
                   }
@@ -906,7 +994,11 @@ export function PlanClient({
               >
                 {filteredAddDishes.map((dish) => (
                   <option key={dish.id} value={dish.id}>
-                    {dish.name} ({DISH_CATEGORY_LABELS[dish.category]})
+                    {dish.name} ({DISH_CATEGORY_LABELS[dish.category]}
+                    {dish.ratingSummary.averageScore !== null
+                      ? ` · ★ ${formatPolishAverageScore(dish.ratingSummary.averageScore)}`
+                      : ""}
+                    )
                   </option>
                 ))}
               </Select>
@@ -1021,13 +1113,34 @@ export function PlanClient({
         defaultStartDate={weekMonday}
         todayStr={todayStr}
         currentEntries={currentWeekScheduledSlots}
-        dishes={dishes}
+        dishes={dishOptions}
         familyPreferences={familyPreferences}
         onBackgroundStatusChange={setAutoPlanBgStatus}
         onCommitted={async (msg) => {
           setStatusMessage({ type: "success", text: msg });
           await loadWeek(weekMonday);
         }}
+      />
+
+      {/* Modal szybkiej oceny potrawy z kalendarza */}
+      <DishRatingDialog
+        open={ratingTarget !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setRatingTarget(null);
+          }
+        }}
+        dishId={ratingTarget?.dishId ?? null}
+        dishName={ratingTarget?.dishName ?? ""}
+        initialSummary={
+          ratingTarget?.summary ?? {
+            averageScore: null,
+            ratingsCount: 0,
+            myScore: null,
+          }
+        }
+        currentUserId={currentUserId}
+        onRated={handleDishRated}
       />
     </div>
   );

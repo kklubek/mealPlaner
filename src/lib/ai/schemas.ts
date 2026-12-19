@@ -364,6 +364,20 @@ export const meatScopeSchema = z.enum(["MAIN_ONLY", "ALL_SLOTS"]);
 
 export const fishPreferenceSchema = z.enum(["NONE", "OCCASIONAL", "ANY"]);
 
+export const dishRatingUpsertSchema = z.object({
+  score: z
+    .number({ invalid_type_error: "Ocena musi być liczbą." })
+    .int("Ocena musi być liczbą całkowitą.")
+    .min(1, "Minimalna ocena to 1 gwiazdka.")
+    .max(5, "Maksymalna ocena to 5 gwiazdek."),
+});
+
+export const minRatingThresholdSchema = z
+  .number({ invalid_type_error: "Próg oceny musi być liczbą." })
+  .int("Próg oceny musi być liczbą całkowitą.")
+  .min(2, "Minimalny próg to 2 gwiazdki.")
+  .max(5, "Maksymalny próg to 5 gwiazdek.");
+
 export const familyDietaryPreferencesSchema = z.object({
   defaultDiets: z
     .array(dietSchema)
@@ -422,6 +436,7 @@ export const weeklyPlanRequestSchema = z.object({
   cookTwoDaysForSoupsAndOnePot: z.boolean().optional().default(true),
   meatlessOrFishFriday: z.boolean().optional().default(false),
   avoidLast14Days: z.boolean().optional().default(true),
+  minRatingThreshold: minRatingThresholdSchema.nullable().optional().default(null),
   notes: z
     .string()
     .trim()
@@ -469,6 +484,7 @@ export const swapDraftSlotRequestSchema = z.object({
   allowedMeatTypes: z.array(meatTypeSchema).max(8).optional().default([]),
   meatlessOrFishFriday: z.boolean().optional().default(false),
   avoidLast14Days: z.boolean().optional().default(true),
+  minRatingThreshold: minRatingThresholdSchema.nullable().optional().default(null),
   notes: z
     .string()
     .trim()

@@ -18,6 +18,7 @@ import {
   ingredientUnitSchema,
   shoppingCategorySchema,
 } from "@/lib/ai/schemas";
+import { computeDishRatingSummary } from "@/lib/dish-ratings";
 import {
   COOKING_METHOD_OPTIONS,
   DIET_OPTIONS,
@@ -44,7 +45,7 @@ function buildIdeasSystemInstructions(detailLevel: "STANDARD" | "COMPACT"): stri
     "Zawsze zwracaj dokładnie 5 różnych, realistycznych i smacznych propozycji potraw w języku polskim, dopasowanych do przekazanych parametrów.",
     "W trybie INGREDIENTS wykorzystuj przede wszystkim składniki lub zachcianki z pola ingredientsOrCraving.",
     "W trybie TASTE_DISCOVERY dopasuj potrawy do poziomu skomplikowania (difficulty), maksymalnego czasu (maxPrepTimeMinutes), sposobu przyrządzania (cookingMethod) i typu posiłku (mealType).",
-    "Jeśli w danych wejściowych podano niepustą tablicę familyTasteProfile, przeanalizuj preferencje smakowe Rodziny i zaproponuj NOWE dania (niepowtarzające potraw z familyTasteProfile), które powinny trafić w ten gust, a w polu matchReason wpisz zwięzłe polskie uzasadnienie (1-2 zdania). Gdy brak familyTasteProfile, ustaw matchReason na null.",
+    "Jeśli w danych wejściowych podano niepustą tablicę familyTasteProfile, przeanalizuj preferencje smakowe Rodziny (zwracając szczególną uwagę na pola averageRating w skali 1–5 i ratingsCount: potrawy z averageRating >= 4.0 traktuj jako wzór ulubionych smaków Rodziny, a potrawy z averageRating <= 2.5 jako style i profile smakowe, których lepiej unikać) i zaproponuj NOWE dania (niepowtarzające potraw z familyTasteProfile), które powinny trafić w ten gust, a w polu matchReason wpisz zwięzłe polskie uzasadnienie (1-2 zdania). Gdy brak familyTasteProfile, ustaw matchReason na null.",
     "Nigdy nie proponuj potraw o nazwach identycznych lub bardzo zbliżonych do listy excludeTitles.",
     "Jeśli tablica allowedMeatTypes jest NIEPUSTA, każda proponowana potrawa mięsna MUSI korzystać wyłącznie z gatunków mięsa z allowedMeatTypes i NIE może zawierać mięsa, wędlin ani wywarów z disallowedMeatTypes ani innych niewymienionych gatunków (chyba że w trybie INGREDIENTS użytkownik sam wyraźnie wpisał konkretne mięso w ingredientsOrCraving).",
     detailRule,
@@ -225,23 +226,68 @@ export async function executeIdeasJob(args: {
   try {
     const client = await getOpenAiClient(familyId, { timeoutMs: 110_000 });
 
-    let familyTasteProfile: Array<{ name: string; category: string; tags: string[] }> =
-      [];
+    let familyTasteProfile: Array<{
+      name: string;
+      category: string;
+      tags: string[];
+      averageRating: number | null;
+      ratingsCount: number;
+    }> = [];
     if (params.mode === "TASTE_DISCOVERY" && params.useFamilyTasteProfile) {
       const dishes = await prisma.dish.findMany({
         where: { familyId },
         orderBy: { updatedAt: "desc" },
-        take: 80,
+        take: 120,
         select: {
           name: true,
           category: true,
           tags: true,
+          updatedAt: true,
+          ratings: {
+            where: { familyId },
+            select: { score: true },
+          },
         },
       });
-      familyTasteProfile = dishes.map((dish) => ({
-        name: dish.name,
-        category: DISH_CATEGORY_LABELS[dish.category],
-        tags: dish.tags.slice(0, 6),
+
+      const withRatings = dishes.map((dish) => {
+        const ratingSummary = computeDishRatingSummary(dish.ratings);
+        return {
+          name: dish.name,
+          category: DISH_CATEGORY_LABELS[dish.category],
+          tags: dish.tags.slice(0, 6),
+          averageRating: ratingSummary.averageScore,
+          ratingsCount: ratingSummary.ratingsCount,
+          updatedAtMs: dish.updatedAt.getTime(),
+        };
+      });
+
+      // Prioritize rated dishes (strongest taste signals: highest & lowest first), then most recently updated.
+      withRatings.sort((a, b) => {
+        const aRated = a.averageRating !== null;
+        const bRated = b.averageRating !== null;
+        if (aRated !== bRated) {
+          return aRated ? -1 : 1;
+        }
+        if (a.averageRating !== null && b.averageRating !== null) {
+          const aStrength = Math.abs(a.averageRating - 3);
+          const bStrength = Math.abs(b.averageRating - 3);
+          if (aStrength !== bStrength) {
+            return bStrength - aStrength;
+          }
+          if (a.averageRating !== b.averageRating) {
+            return b.averageRating - a.averageRating;
+          }
+        }
+        return b.updatedAtMs - a.updatedAtMs;
+      });
+
+      familyTasteProfile = withRatings.slice(0, 80).map((item) => ({
+        name: item.name,
+        category: item.category,
+        tags: item.tags,
+        averageRating: item.averageRating,
+        ratingsCount: item.ratingsCount,
       }));
     }
 

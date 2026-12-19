@@ -38,7 +38,9 @@ mealPlaner/
 │       │   └── migration.sql
 │       ├── 20261214000000_family_allowed_meat_types/
 │       │   └── migration.sql
-│       └── 20261217000000_family_openai_api_key/
+│       ├── 20261217000000_family_openai_api_key/
+│       │   └── migration.sql
+│       └── 20261219000000_dish_ratings/
 │           └── migration.sql
 ├── public/
 │   ├── manifest.json
@@ -97,8 +99,10 @@ mealPlaner/
 │   │       │       ├── [jobId]/route.ts # GET status zadania i wynik Draftu AI
 │   │       │       └── swap-slot/route.ts # POST podmiana pojedynczego slotu Draftu przez AI
 │   │       ├── dishes/
-│   │       │   ├── route.ts           # GET lista z filtrami, POST nowa potrawa
-│   │       │   └── [id]/route.ts      # GET, PATCH, DELETE potrawa
+│   │       │   ├── route.ts           # GET lista z filtrami i ocenami, POST nowa potrawa
+│   │       │   └── [id]/
+│   │       │       ├── route.ts       # GET, PATCH, DELETE potrawa (+ ratingSummary i oceny domowników)
+│   │       │       └── rating/route.ts # PUT/DELETE ocena potrawy (1–5 gwiazdek) bieżącego użytkownika
 │   │       ├── meal-plans/
 │   │       │   ├── route.ts           # GET zakres dat, POST wpis
 │   │       │   ├── [id]/route.ts      # PATCH, DELETE wpis
@@ -115,12 +119,12 @@ mealPlaner/
 │   │   ├── ui/                        # Komponenty bazowe (Button, Input, Dialog, Card, Badge, Skeleton...)
 │   │   ├── auth/                      # AuthShell, formularze logowania, rejestracji i onboardingu
 │   │   ├── layout/                    # AppShell (sidebar desktop + dolna nawigacja mobile)
-│   │   ├── dishes/
+│   │   ├── dishes/                    # m.in. DishRatingDialog (szybka ocena z kalendarza)
 │   │   ├── ideas/
 │   │   ├── plan/
 │   │   ├── shopping/
 │   │   ├── family/
-│   │   └── shared/                    # Współdzielone kontrolki domenowe (MeatTypesSelector)
+│   │   └── shared/                    # Współdzielone kontrolki domenowe (MeatTypesSelector, StarRating)
 │   └── lib/
 │       ├── prisma.ts                  # Singleton PrismaClient
 │       ├── env.ts                     # Walidacja zmiennych środowiskowych przez zod
@@ -151,6 +155,8 @@ mealPlaner/
 │       │   └── schemas.ts             # Schematy zod dla Structured Outputs
 │       ├── shopping-aggregator.ts     # Agregacja składników, skalowanie, konwersja g->kg i ml->l
 │       ├── shopping-aggregator.test.ts # Testy jednostkowe silnika agregacji (node --test)
+│       ├── dish-ratings.ts            # Podsumowania ocen (1–5 gwiazdek), próg min. oceny, sortowanie i etykiety
+│       ├── dish-ratings.test.ts       # Testy jednostkowe modułu ocen (node --test)
 │       ├── meal-plan-schedule.ts      # Wyznaczanie pierwszego wolnego dnia dla wybranych slotów
 │       ├── meal-plan-schedule.test.ts # Testy jednostkowe planowania dat startowych (node --test)
 │       ├── date-utils.ts              # Czyste helpery dat UTC (YYYY-MM-DD) i polskie nazwy dni
@@ -271,6 +277,7 @@ model Family {
   shoppingLists  ShoppingList[]
   aiMealPlanJobs AiMealPlanJob[]
   aiIdeasJobs    AiIdeasJob[]
+  dishRatings    DishRating[]
 }
 
 model User {
@@ -284,6 +291,7 @@ model User {
   updatedAt    DateTime    @updatedAt
 
   family       Family?     @relation(fields: [familyId], references: [id], onDelete: SetNull)
+  dishRatings  DishRating[]
 
   @@index([familyId])
 }
@@ -304,6 +312,7 @@ model Dish {
   family          Family          @relation(fields: [familyId], references: [id], onDelete: Cascade)
   ingredients     Ingredient[]
   mealPlanEntries MealPlanEntry[]
+  ratings         DishRating[]
 
   @@index([familyId])
   @@index([familyId, category])
@@ -409,6 +418,24 @@ model AiIdeasJob {
   @@index([familyId, createdAt])
   @@index([familyId, status])
 }
+
+model DishRating {
+  id        String   @id @default(cuid())
+  familyId  String
+  dishId    String
+  userId    String
+  score     Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  family    Family   @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  dish      Dish     @relation(fields: [dishId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([dishId, userId])
+  @@index([familyId, dishId])
+  @@index([familyId, userId])
+}
 ```
 
 ---
@@ -434,7 +461,8 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 | `/api/ai/models` | `GET` | `OWNER` | Tak (Family) | Pobranie listy modeli przez `openai.models.list()`, filtracja i sortowanie |
 | `/api/ai/test` | `POST` | `OWNER` | Tak (Family) | Testowe zapytanie do Responses API dla wskazanego/zapisanego modelu |
 | `/api/dishes` | `GET`, `POST` | Sesja + Rodzina | Standardowy | Lista potraw (szukanie, kategoria, tagi) oraz tworzenie potrawy ze składnikami |
-| `/api/dishes/[id]` | `GET`, `PATCH`, `DELETE` | Sesja + Rodzina | Standardowy | Szczegóły, edycja i usuwanie potrawy (zawsze z `where: { id, familyId }`) |
+| `/api/dishes/[id]` | `GET`, `PATCH`, `DELETE` | Sesja + Rodzina | Standardowy | Szczegóły (wraz z `ratingSummary` i ocenami domowników), edycja i usuwanie potrawy (zawsze z `where: { id, familyId }`) |
+| `/api/dishes/[id]/rating` | `PUT`, `DELETE` | Sesja + Rodzina | Standardowy | Zapis/aktualizacja lub usunięcie oceny (`1–5` gwiazdek) zalogowanego użytkownika dla potrawy Rodziny |
 | `/api/ai/dishes/enrich` | `POST` | Sesja + Rodzina | Tak (Family) | Uzupełnienie składników i przepisu dla potrawy przez Responses API |
 | `/api/ai/dishes/import-url` | `POST` | Sesja + Rodzina | Tak (Family) | Kontrolowane pobranie strony przepisu (SSRF-safe), ekstrakcja JSON-LD/HTML i strukturyzacja przez Responses API |
 | `/api/ai/ideas` | `GET`, `POST` | Sesja + Rodzina | Tak (Family) | `GET`: sprawdzenie aktywnego zadania w tle; `POST`: zlecenie 5 pomysłów AI w tle (`202 Accepted` + `jobId`, `409` przy aktywnym zadaniu) |

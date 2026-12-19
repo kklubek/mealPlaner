@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { AuthError, requireFamilySession } from "@/lib/auth";
 import { parseUtcDate } from "@/lib/date-utils";
 import { apiError } from "@/lib/security";
+import { computeDishRatingSummary } from "@/lib/dish-ratings";
 import { mealPlanEntryUpdateSchema } from "@/lib/ai/schemas";
 
 interface RouteContext {
@@ -57,7 +58,7 @@ export async function PATCH(
       }
     }
 
-    const updated = await prisma.mealPlanEntry.update({
+    const rawUpdated = await prisma.mealPlanEntry.update({
       where: { id: existing.id },
       data: {
         ...(parsed.data.date !== undefined
@@ -83,10 +84,31 @@ export async function PATCH(
             category: true,
             defaultServings: true,
             prepTimeMinutes: true,
+            ratings: {
+              where: { familyId: session.familyId },
+              select: { userId: true, score: true },
+            },
           },
         },
       },
     });
+
+    const updated = {
+      ...rawUpdated,
+      dish: rawUpdated.dish
+        ? {
+            id: rawUpdated.dish.id,
+            name: rawUpdated.dish.name,
+            category: rawUpdated.dish.category,
+            defaultServings: rawUpdated.dish.defaultServings,
+            prepTimeMinutes: rawUpdated.dish.prepTimeMinutes,
+            ratingSummary: computeDishRatingSummary(
+              rawUpdated.dish.ratings,
+              session.userId,
+            ),
+          }
+        : null,
+    };
 
     return NextResponse.json({ entry: updated }, { status: 200 });
   } catch (error) {

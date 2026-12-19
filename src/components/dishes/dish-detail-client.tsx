@@ -21,6 +21,13 @@ import {
   INGREDIENT_UNIT_LABELS,
   SHOPPING_CATEGORY_LABELS,
 } from "@/lib/labels";
+import {
+  formatPolishAverageScore,
+  formatRatingsCountLabel,
+  type DishRatingItemDto,
+  type DishRatingScore,
+  type DishRatingSummary,
+} from "@/lib/dish-ratings";
 import { DISH_CATEGORY_THEME } from "@/lib/ui-theme";
 import { isSafeHttpUrl } from "@/lib/url";
 import { cn } from "@/lib/utils";
@@ -37,6 +44,11 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Dialog } from "@/components/ui/dialog";
 import { DishFormClient } from "@/components/dishes/dish-form-client";
 import { DishEnrichDialog } from "@/components/dishes/dish-enrich-dialog";
+import {
+  StarRatingDisplay,
+  StarRatingInput,
+  StarRatingRow,
+} from "@/components/shared/star-rating";
 import type {
   DishDto,
   DishEnrichSuggestionDto,
@@ -44,6 +56,20 @@ import type {
 
 interface DishDetailClientProps {
   initialDish: DishDto;
+  currentUserId: string;
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const first = parts[0];
+  if (!first) {
+    return "?";
+  }
+  const last = parts[parts.length - 1];
+  if (parts.length === 1 || !last) {
+    return first.slice(0, 2).toUpperCase();
+  }
+  return `${first.charAt(0)}${last.charAt(0)}`.toUpperCase();
 }
 
 function formatScaledAmount(
@@ -59,12 +85,16 @@ function formatScaledAmount(
     : rounded.toLocaleString("pl-PL", { maximumFractionDigits: 2 });
 }
 
-export function DishDetailClient({ initialDish }: DishDetailClientProps) {
+export function DishDetailClient({
+  initialDish,
+  currentUserId,
+}: DishDetailClientProps) {
   const router = useRouter();
   const [dish, setDish] = React.useState<DishDto>(initialDish);
   const [isEditing, setIsEditing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [successMessage, setSuccessMessage] = React.useState<string | null>(null);
+  const [isSavingRating, setIsSavingRating] = React.useState(false);
 
   // Local cooking-mode helpers (no DB mutations)
   const [displayServings, setDisplayServings] = React.useState(
@@ -96,6 +126,78 @@ export function DishDetailClient({ initialDish }: DishDetailClientProps) {
     setCheckedIngredientKeys((prev) =>
       prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
     );
+  }
+
+  async function handleSaveRating(score: DishRatingScore) {
+    setError(null);
+    setSuccessMessage(null);
+    setIsSavingRating(true);
+    try {
+      const response = await fetch(
+        `/api/dishes/${encodeURIComponent(dish.id)}/rating`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ score }),
+        },
+      );
+      const data = (await response.json().catch(() => null)) as {
+        ratingSummary?: DishRatingSummary;
+        ratings?: DishRatingItemDto[];
+        error?: string;
+      } | null;
+
+      if (!response.ok || !data?.ratingSummary) {
+        setError(data?.error ?? "Nie udało się zapisać oceny potrawy.");
+        return;
+      }
+
+      setDish((prev) => ({
+        ...prev,
+        ratingSummary: data.ratingSummary as DishRatingSummary,
+        ratings: Array.isArray(data.ratings) ? data.ratings : prev.ratings,
+      }));
+      router.refresh();
+    } catch {
+      setError("Błąd połączenia z serwerem podczas zapisywania oceny.");
+    } finally {
+      setIsSavingRating(false);
+    }
+  }
+
+  async function handleDeleteRating() {
+    setError(null);
+    setSuccessMessage(null);
+    setIsSavingRating(true);
+    try {
+      const response = await fetch(
+        `/api/dishes/${encodeURIComponent(dish.id)}/rating`,
+        {
+          method: "DELETE",
+        },
+      );
+      const data = (await response.json().catch(() => null)) as {
+        ratingSummary?: DishRatingSummary;
+        ratings?: DishRatingItemDto[];
+        error?: string;
+      } | null;
+
+      if (!response.ok || !data?.ratingSummary) {
+        setError(data?.error ?? "Nie udało się usunąć oceny potrawy.");
+        return;
+      }
+
+      setDish((prev) => ({
+        ...prev,
+        ratingSummary: data.ratingSummary as DishRatingSummary,
+        ratings: Array.isArray(data.ratings) ? data.ratings : prev.ratings,
+      }));
+      router.refresh();
+    } catch {
+      setError("Błąd połączenia z serwerem podczas usuwania oceny.");
+    } finally {
+      setIsSavingRating(false);
+    }
   }
 
   async function handleAiEnrich() {
@@ -323,6 +425,12 @@ export function DishDetailClient({ initialDish }: DishDetailClientProps) {
                 {dish.prepTimeMinutes} min
               </span>
             ) : null}
+            <StarRatingDisplay
+              averageScore={dish.ratingSummary.averageScore}
+              ratingsCount={dish.ratingSummary.ratingsCount}
+              myScore={dish.ratingSummary.myScore}
+              className="rounded-full px-2.5 py-0.5"
+            />
           </div>
 
           <CardTitle className="font-display text-2xl font-bold leading-tight tracking-tight sm:text-4xl">
@@ -353,6 +461,86 @@ export function DishDetailClient({ initialDish }: DishDetailClientProps) {
             </div>
           ) : null}
         </CardHeader>
+      </Card>
+
+      {/* Oceny Rodziny */}
+      <Card>
+        <CardContent className="grid gap-5 p-4 sm:p-5 md:grid-cols-12 md:items-start">
+          <div className="space-y-2.5 md:col-span-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-bold text-[var(--foreground)]">
+                Twoja ocena
+              </h2>
+              {dish.ratingSummary.averageScore !== null ? (
+                <span className="text-xs font-semibold tabular-nums text-amber-800">
+                  Średnia: {formatPolishAverageScore(dish.ratingSummary.averageScore)}/5 (
+                  {formatRatingsCountLabel(dish.ratingSummary.ratingsCount)})
+                </span>
+              ) : null}
+            </div>
+            <StarRatingInput
+              value={dish.ratingSummary.myScore}
+              onChange={handleSaveRating}
+              disabled={isSavingRating}
+              size="lg"
+            />
+            {dish.ratingSummary.myScore !== null ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={isSavingRating}
+                onClick={handleDeleteRating}
+                className="h-7 px-2 text-xs text-[var(--muted-foreground)] hover:text-[var(--destructive)]"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Usuń moją ocenę
+              </Button>
+            ) : (
+              <p className="text-xs text-[var(--muted-foreground)]">
+                Kliknij gwiazdkę, aby zapisać, jak bardzo smakowała Ci ta potrawa.
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-2 border-t border-[var(--border)]/70 pt-4 md:col-span-7 md:border-t-0 md:border-l md:pt-0 md:pl-5">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+              Oceny domowników ({dish.ratingSummary.ratingsCount})
+            </h3>
+            {!dish.ratings || dish.ratings.length === 0 ? (
+              <p className="text-sm text-[var(--muted-foreground)]">
+                Nikt jeszcze nie ocenił tej potrawy — bądź pierwszy!
+              </p>
+            ) : (
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {dish.ratings.map((item) => {
+                  const isMe = item.userId === currentUserId;
+                  return (
+                    <li
+                      key={item.userId}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]/70 px-3 py-2 text-sm"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[11px] font-bold text-[var(--accent-foreground)]">
+                          {getInitials(item.userName)}
+                        </span>
+                        <span className="truncate font-medium text-[var(--foreground)]">
+                          {item.userName}
+                        </span>
+                        {isMe ? (
+                          <span className="shrink-0 rounded-full bg-[var(--card)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--muted-foreground)]">
+                            Ty
+                          </span>
+                        ) : null}
+                      </div>
+                      <StarRatingRow score={item.score} size="sm" />
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </CardContent>
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-12">

@@ -93,6 +93,7 @@ model Family {
   shoppingLists  ShoppingList[]
   aiMealPlanJobs AiMealPlanJob[]
   aiIdeasJobs    AiIdeasJob[]
+  dishRatings    DishRating[]
 }
 
 model User {
@@ -106,6 +107,7 @@ model User {
   updatedAt    DateTime    @updatedAt
 
   family       Family?     @relation(fields: [familyId], references: [id], onDelete: SetNull)
+  dishRatings  DishRating[]
 
   @@index([familyId])
 }
@@ -126,6 +128,7 @@ model Dish {
   family          Family          @relation(fields: [familyId], references: [id], onDelete: Cascade)
   ingredients     Ingredient[]
   mealPlanEntries MealPlanEntry[]
+  ratings         DishRating[]
 
   @@index([familyId])
   @@index([familyId, category])
@@ -230,4 +233,22 @@ model AiIdeasJob {
 
   @@index([familyId, createdAt])
   @@index([familyId, status])
+}
+
+model DishRating {
+  id        String   @id @default(cuid())
+  familyId  String
+  dishId    String
+  userId    String
+  score     Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  family    Family   @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  dish      Dish     @relation(fields: [dishId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([dishId, userId])
+  @@index([familyId, dishId])
+  @@index([familyId, userId])
 }

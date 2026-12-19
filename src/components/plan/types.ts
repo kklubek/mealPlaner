@@ -6,6 +6,7 @@ import type {
   MeatType,
   ProteinType,
 } from "@/lib/ai/meal-plan-protein";
+import type { DishRatingSummary } from "@/lib/dish-ratings";
 import type { IngredientDto } from "@/components/dishes/types";
 
 export interface DraftGenerationConfigDto {
@@ -19,6 +20,7 @@ export interface DraftGenerationConfigDto {
   allowedMeatTypes: MeatType[];
   meatlessOrFishFriday: boolean;
   avoidLast14Days: boolean;
+  minRatingThreshold?: number | null;
   notes: string;
 }
 
@@ -28,6 +30,7 @@ export interface DishSummaryDto {
   category: DishCategory;
   defaultServings: number;
   prepTimeMinutes: number | null;
+  ratingSummary: DishRatingSummary;
 }
 
 export interface DishOptionDto extends DishSummaryDto {

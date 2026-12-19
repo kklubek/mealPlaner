@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { AuthError, requireFamilySession } from "@/lib/auth";
 import { apiError } from "@/lib/security";
+import {
+  computeDishRatingSummary,
+  type DishRatingItemDto,
+} from "@/lib/dish-ratings";
 import { dishPayloadSchema } from "@/lib/ai/schemas";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +22,7 @@ export async function GET(
     const session = await requireFamilySession();
     const { id } = await context.params;
 
-    const dish = await prisma.dish.findFirst({
+    const rawDish = await prisma.dish.findFirst({
       where: {
         id,
         familyId: session.familyId,
@@ -27,14 +31,43 @@ export async function GET(
         ingredients: {
           orderBy: { id: "asc" },
         },
+        ratings: {
+          where: { familyId: session.familyId },
+          orderBy: { updatedAt: "desc" },
+          select: {
+            userId: true,
+            score: true,
+            updatedAt: true,
+            user: {
+              select: { name: true },
+            },
+          },
+        },
       },
     });
 
-    if (!dish) {
+    if (!rawDish) {
       return apiError("Nie znaleziono potrawy.", 404);
     }
 
-    return NextResponse.json({ dish }, { status: 200 });
+    const { ratings: rawRatings, ...dishRest } = rawDish;
+    const ratings: DishRatingItemDto[] = rawRatings.map((row) => ({
+      userId: row.userId,
+      userName: row.user.name,
+      score: row.score,
+      updatedAt: row.updatedAt.toISOString(),
+    }));
+
+    return NextResponse.json(
+      {
+        dish: {
+          ...dishRest,
+          ratingSummary: computeDishRatingSummary(rawRatings, session.userId),
+          ratings,
+        },
+      },
+      { status: 200 },
+    );
   } catch (error) {
     if (error instanceof AuthError) {
       return apiError(error.message, error.status);
@@ -123,6 +156,18 @@ export async function PATCH(
           ingredients: {
             orderBy: { id: "asc" },
           },
+          ratings: {
+            where: { familyId: session.familyId },
+            orderBy: { updatedAt: "desc" },
+            select: {
+              userId: true,
+              score: true,
+              updatedAt: true,
+              user: {
+                select: { name: true },
+              },
+            },
+          },
         },
       });
     });
@@ -131,7 +176,24 @@ export async function PATCH(
       return apiError("Nie znaleziono potrawy.", 404);
     }
 
-    return NextResponse.json({ dish: updated }, { status: 200 });
+    const { ratings: rawRatings, ...updatedRest } = updated;
+    const ratings: DishRatingItemDto[] = rawRatings.map((row) => ({
+      userId: row.userId,
+      userName: row.user.name,
+      score: row.score,
+      updatedAt: row.updatedAt.toISOString(),
+    }));
+
+    return NextResponse.json(
+      {
+        dish: {
+          ...updatedRest,
+          ratingSummary: computeDishRatingSummary(rawRatings, session.userId),
+          ratings,
+        },
+      },
+      { status: 200 },
+    );
   } catch (error) {
     if (error instanceof AuthError) {
       return apiError(error.message, error.status);

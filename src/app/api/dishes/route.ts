@@ -3,6 +3,10 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AuthError, requireFamilySession } from "@/lib/auth";
 import { apiError } from "@/lib/security";
+import {
+  computeDishRatingSummary,
+  EMPTY_RATING_SUMMARY,
+} from "@/lib/dish-ratings";
 import { dishCategorySchema, dishPayloadSchema } from "@/lib/ai/schemas";
 
 export const dynamic = "force-dynamic";
@@ -39,13 +43,17 @@ export async function GET(request: Request): Promise<NextResponse> {
       ];
     }
 
-    const [dishes, allFamilyTagRows] = await Promise.all([
+    const [rawDishes, allFamilyTagRows] = await Promise.all([
       prisma.dish.findMany({
         where,
         orderBy: { updatedAt: "desc" },
         include: {
           ingredients: {
             orderBy: { id: "asc" },
+          },
+          ratings: {
+            where: { familyId: session.familyId },
+            select: { userId: true, score: true },
           },
         },
       }),
@@ -54,6 +62,11 @@ export async function GET(request: Request): Promise<NextResponse> {
         select: { tags: true },
       }),
     ]);
+
+    const dishes = rawDishes.map(({ ratings, ...dish }) => ({
+      ...dish,
+      ratingSummary: computeDishRatingSummary(ratings, session.userId),
+    }));
 
     const tagSet = new Set<string>();
     for (const row of allFamilyTagRows) {
@@ -132,7 +145,15 @@ export async function POST(request: Request): Promise<NextResponse> {
       },
     });
 
-    return NextResponse.json({ dish }, { status: 201 });
+    return NextResponse.json(
+      {
+        dish: {
+          ...dish,
+          ratingSummary: EMPTY_RATING_SUMMARY,
+        },
+      },
+      { status: 201 },
+    );
   } catch (error) {
     if (error instanceof AuthError) {
       return apiError(error.message, error.status);

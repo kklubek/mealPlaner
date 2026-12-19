@@ -10,17 +10,25 @@ import {
   Plus,
   Search,
   Sparkles,
+  Star,
   Users,
   Utensils,
   X,
 } from "lucide-react";
 import { DISH_CATEGORY_LABELS } from "@/lib/labels";
+import {
+  sortDishesWithRatings,
+  type DishRatingFilterOption,
+  type DishRatingSortOption,
+} from "@/lib/dish-ratings";
 import { DISH_CATEGORY_THEME } from "@/lib/ui-theme";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { StarRatingDisplay } from "@/components/shared/star-rating";
 import type { DishDto } from "@/components/dishes/types";
 
 interface DishesListClientProps {
@@ -37,16 +45,33 @@ export function DishesListClient({
   const [searchQuery, setSearchQuery] = React.useState("");
   const [selectedCategory, setSelectedCategory] = React.useState<string>("");
   const [selectedTag, setSelectedTag] = React.useState<string>("");
+  const [ratingFilter, setRatingFilter] =
+    React.useState<DishRatingFilterOption>("all");
+  const [sortOption, setSortOption] =
+    React.useState<DishRatingSortOption>("updated");
 
   const filteredDishes = React.useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return initialDishes.filter((dish) => {
+    const matched = initialDishes.filter((dish) => {
       if (selectedCategory && dish.category !== selectedCategory) {
         return false;
       }
       if (
         selectedTag &&
         !dish.tags.some((tag) => tag.toLowerCase() === selectedTag.toLowerCase())
+      ) {
+        return false;
+      }
+      if (
+        ratingFilter === "favorites" &&
+        (dish.ratingSummary.averageScore === null ||
+          dish.ratingSummary.averageScore < 4)
+      ) {
+        return false;
+      }
+      if (
+        ratingFilter === "unrated_by_me" &&
+        dish.ratingSummary.myScore !== null
       ) {
         return false;
       }
@@ -60,14 +85,31 @@ export function DishesListClient({
       const matchesTag = dish.tags.some((tag) => tag.toLowerCase().includes(query));
       return matchesName || matchesIngredient || matchesTag;
     });
-  }, [initialDishes, searchQuery, selectedCategory, selectedTag]);
 
-  const hasActiveFilters = Boolean(searchQuery.trim() || selectedCategory || selectedTag);
+    return sortDishesWithRatings(matched, sortOption);
+  }, [
+    initialDishes,
+    searchQuery,
+    selectedCategory,
+    selectedTag,
+    ratingFilter,
+    sortOption,
+  ]);
+
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() ||
+      selectedCategory ||
+      selectedTag ||
+      ratingFilter !== "all" ||
+      sortOption !== "updated",
+  );
 
   function resetFilters() {
     setSearchQuery("");
     setSelectedCategory("");
     setSelectedTag("");
+    setRatingFilter("all");
+    setSortOption("updated");
   }
 
   return (
@@ -165,6 +207,68 @@ export function DishesListClient({
                 </button>
               );
             })}
+          </div>
+
+          {/* Pigułki ocen i sortowanie */}
+          <div className="flex flex-col gap-3 border-t border-[var(--border)]/70 pt-3 sm:flex-row sm:items-center sm:justify-between">
+            <div
+              role="group"
+              aria-label="Filtruj po ocenie"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {(
+                [
+                  { value: "all", label: "Wszystkie" },
+                  { value: "favorites", label: "Ulubione (4+ ★)" },
+                  { value: "unrated_by_me", label: "Bez mojej oceny" },
+                ] as const
+              ).map((option) => {
+                const isActive = ratingFilter === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => setRatingFilter(option.value)}
+                    className={cn(
+                      "inline-flex cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
+                      isActive
+                        ? "border-amber-400 bg-amber-50 text-amber-900"
+                        : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]",
+                    )}
+                  >
+                    {option.value === "favorites" ? (
+                      <Star
+                        className="h-3 w-3 fill-amber-400 text-amber-500"
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="dishes-sort-select"
+                className="shrink-0 text-xs font-medium text-[var(--muted-foreground)]"
+              >
+                Sortuj:
+              </label>
+              <Select
+                id="dishes-sort-select"
+                value={sortOption}
+                onChange={(event) =>
+                  setSortOption(event.target.value as DishRatingSortOption)
+                }
+                className="h-9 min-w-44 text-xs"
+              >
+                <option value="updated">Ostatnio zmienione</option>
+                <option value="rating_desc">Najwyżej oceniane</option>
+                <option value="rating_asc">Najniżej oceniane</option>
+                <option value="name">Alfabetycznie (A–Z)</option>
+              </Select>
+            </div>
           </div>
 
           {availableTags.length > 0 ? (
@@ -321,6 +425,19 @@ export function DishesListClient({
                         <Utensils className="h-3.5 w-3.5 text-[var(--primary)]" aria-hidden="true" />
                         {dish.ingredients.length} skł.
                       </span>
+                      <StarRatingDisplay
+                        averageScore={dish.ratingSummary.averageScore}
+                        ratingsCount={dish.ratingSummary.ratingsCount}
+                        myScore={dish.ratingSummary.myScore}
+                      />
+                      {dish.ratingSummary.myScore !== null ? (
+                        <span
+                          className="inline-flex items-center gap-0.5 rounded-lg bg-[var(--surface-subtle)] px-2 py-1 text-[11px] font-medium tabular-nums text-[var(--muted-foreground)]"
+                          title={`Twoja ocena: ${dish.ratingSummary.myScore}/5`}
+                        >
+                          Ty: {dish.ratingSummary.myScore}★
+                        </span>
+                      ) : null}
                     </div>
 
                     {dish.tags.length > 0 ? (

@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AuthError, requireFamilySession } from "@/lib/auth";
 import { apiError } from "@/lib/security";
+import { computeDishRatingSummary } from "@/lib/dish-ratings";
 import { mealPlanEntryCreateSchema } from "@/lib/ai/schemas";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ export async function GET(request: Request): Promise<NextResponse> {
       };
     }
 
-    const entries = await prisma.mealPlanEntry.findMany({
+    const rawEntries = await prisma.mealPlanEntry.findMany({
       where,
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
       include: {
@@ -45,10 +46,31 @@ export async function GET(request: Request): Promise<NextResponse> {
             category: true,
             defaultServings: true,
             prepTimeMinutes: true,
+            ratings: {
+              where: { familyId: session.familyId },
+              select: { userId: true, score: true },
+            },
           },
         },
       },
     });
+
+    const entries = rawEntries.map((entry) => ({
+      ...entry,
+      dish: entry.dish
+        ? {
+            id: entry.dish.id,
+            name: entry.dish.name,
+            category: entry.dish.category,
+            defaultServings: entry.dish.defaultServings,
+            prepTimeMinutes: entry.dish.prepTimeMinutes,
+            ratingSummary: computeDishRatingSummary(
+              entry.dish.ratings,
+              session.userId,
+            ),
+          }
+        : null,
+    }));
 
     return NextResponse.json({ entries }, { status: 200 });
   } catch (error) {
@@ -93,7 +115,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return apiError("Wybrana potrawa nie należy do Twojej Rodziny.", 404);
     }
 
-    const entry = await prisma.mealPlanEntry.create({
+    const rawEntry = await prisma.mealPlanEntry.create({
       data: {
         familyId: session.familyId,
         dishId: dish.id,
@@ -111,10 +133,31 @@ export async function POST(request: Request): Promise<NextResponse> {
             category: true,
             defaultServings: true,
             prepTimeMinutes: true,
+            ratings: {
+              where: { familyId: session.familyId },
+              select: { userId: true, score: true },
+            },
           },
         },
       },
     });
+
+    const entry = {
+      ...rawEntry,
+      dish: rawEntry.dish
+        ? {
+            id: rawEntry.dish.id,
+            name: rawEntry.dish.name,
+            category: rawEntry.dish.category,
+            defaultServings: rawEntry.dish.defaultServings,
+            prepTimeMinutes: rawEntry.dish.prepTimeMinutes,
+            ratingSummary: computeDishRatingSummary(
+              rawEntry.dish.ratings,
+              session.userId,
+            ),
+          }
+        : null,
+    };
 
     return NextResponse.json({ entry }, { status: 201 });
   } catch (error) {
