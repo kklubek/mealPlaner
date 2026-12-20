@@ -643,7 +643,7 @@ export function PlanClient({
               <Badge
                 variant="warning"
                 className="text-[10px]"
-                title="Gotowanie na 2 dni — pomijane przy generowaniu listy zakupów"
+                title="Gotowanie na 2 dni (z wczoraj) — porcje tego dnia są sumowane na liście zakupów razem z Dniem 1"
               >
                 Dzień 2
               </Badge>
@@ -1270,7 +1270,7 @@ export function PlanClient({
         title="Skopiuj posiłek na kolejny dzień"
         description={
           copyEntry
-            ? `Kopiujesz „${copyEntry.dish?.name ?? copyEntry.customTitle ?? "Posiłek"}”. Oznaczenie jako Dzień 2 sprawia, że lista zakupów nie podwoi składników.`
+            ? `Kopiujesz „${copyEntry.dish?.name ?? copyEntry.customTitle ?? "Posiłek"}”. Oznaczenie jako Dzień 2 pokazuje w kalendarzu, że posiłek jest gotowany razem z Dniem 1, a lista zakupów zsumuje porcje z obu dni.`
             : undefined
         }
       >
@@ -1289,10 +1289,10 @@ export function PlanClient({
           <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/40 p-3">
             <div className="space-y-0.5">
               <Label htmlFor="copy-is-leftover" className="text-sm font-medium">
-                Gotowanie na 2 dni (pomiń na liście zakupów)
+                Gotowanie na 2 dni (Dzień 2 z wczoraj)
               </Label>
               <p className="text-xs text-[var(--muted-foreground)]">
-                Składniki zostaną policzone tylko raz dla dnia pierwszego.
+                Porcje obu dni zostaną zsumowane na liście zakupów obejmującej Dzień 1 (sam Dzień 2 bez Dnia 1 w zakresie zostanie pominięty).
               </p>
             </div>
             <Switch

@@ -549,19 +549,23 @@ Wszystkie endpointy poza `/api/health`, `/api/auth/login`, `/api/auth/register` 
 
 ## 6. Algorytm agregacji Listy Zakupów
 
-1. Pobranie wszystkich `MealPlanEntry` należących do `familyId` w zakresie `[dateFrom, dateTo]`, gdzie `isLeftover === false`, wraz z powiązanym `Dish` i `Ingredient[]`.
-2. Dla każdego składnika wyliczenie przeskalowanej ilości:
-   `scaledAmount = ingredient.amount * (entry.servings / Math.max(entry.dish.defaultServings, 1))`.
-3. Konwersja do jednostki kanonicznej przed grupowaniem:
+1. Pobranie wszystkich `MealPlanEntry` należących do `familyId` z `dishId !== null` w zakresie `[dateFrom, dateTo + 3 dni]` (okno `MAX_LEFTOVER_LOOKAHEAD_DAYS = 3`), wraz z polami `date`, `slot`, `dishId`, `servings`, `isLeftover` oraz powiązanym `Dish` (`id`, `defaultServings`, `ingredients`). Kolumna `ShoppingList.dateTo` przechowuje nadal dokładne `dateTo` wybrane przez użytkownika.
+2. Selekcja wpisów przez `selectEntriesForShoppingRange(entries, { dateFrom, dateTo })`:
+   - Wpisy świeże (`isLeftover === false`) z zakresu `[dateFrom, dateTo]` są zawsze wliczane i tworzą kotwicę dla danego `dishId`.
+   - Wpisy `isLeftover === true` z zakresu `[dateFrom, dateTo]` są wliczane tylko wtedy, gdy istnieje wliczona kotwica `isLeftover === false` tej samej potrawy w odległości `0–3` dni wstecz (np. para Dzień 1 + Dzień 2). Osierocony `Dzień 2` (np. Dzień 1 przed `dateFrom` lub resztki z zamrażarki) jest pomijany.
+   - Wpisy `isLeftover === true` tuż po `dateTo` (do `3` dni) są wliczane tylko jako ciąg dzień po dniu (`date === prevDate + 1`, ten sam `dishId` i `slot`) po wliczonym wpisie powiązanym z kotwicą w `[dateFrom, dateTo]`. Świeże wpisy po `dateTo` nigdy nie są wliczane.
+3. Dla każdego wybranego wpisu wyliczenie przeskalowanej ilości:
+   `scaledAmount = ingredient.amount * (entry.servings / Math.max(entry.dish.defaultServings, 1))` (ponieważ `entry.servings` to porcje dzienne, para Dzień 1 `4p` + Dzień 2 `4p` daje łącznie `8` porcji).
+4. Konwersja do jednostki kanonicznej przed grupowaniem:
    - `KG` → jednostka bazowa `G`, wartość `* 1000`,
    - `L` → jednostka bazowa `ML`, wartość `* 1000`,
    - pozostałe jednostki zachowują własną jednostkę bazową.
-4. Klucz grupowania: `${normalizeName(ingredient.name)}::${baseUnit}`. Jeśli w koszyku dla tego samego składnika wystąpią różne niekompatybilne jednostki (np. `SZT` i `G`), tworzone są osobne pozycje.
-5. Po zsumowaniu:
+5. Klucz grupowania: `${normalizeName(ingredient.name)}::${baseUnit}`. Jeśli w koszyku dla tego samego składnika wystąpią różne niekompatybilne jednostki (np. `SZT` i `G`), tworzone są osobne pozycje.
+6. Po zsumowaniu:
    - jeśli `baseUnit === 'G'` i `total >= 1000`: zamiana na `KG`, `total = round2(total / 1000)`,
    - jeśli `baseUnit === 'ML'` i `total >= 1000`: zamiana na `L`, `total = round2(total / 1000)`,
    - w przeciwnym razie zaokrąglenie do rozsądnej precyzji (maks. 2 miejsca po przecinku).
-6. Zapis pozycji w ramach nowej `ShoppingList` z przypisaniem `shoppingCategory`.
+7. Zapis pozycji w ramach nowej `ShoppingList` z przypisaniem `shoppingCategory`.
 
 ---
 

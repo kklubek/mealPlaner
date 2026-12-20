@@ -328,8 +328,8 @@ export function MoveEntryDialog({
                   Zachowaj oznaczenie „Dzień 2”
                 </Label>
                 <p className="text-xs text-[var(--muted-foreground)]">
-                  Gdy włączone, wpis nadal jest pomijany przy generowaniu listy
-                  zakupów.
+                  Gdy włączone, wpis pozostaje oznaczony jako odgrzewany Dzień 2
+                  (na liście zakupów zliczany razem z Dniem 1).
                 </p>
               </div>
               <Switch

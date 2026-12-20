@@ -10,7 +10,7 @@ const HIGHLIGHTS = [
     icon: CalendarDays,
     title: "Wspólny kalendarz na cały tydzień",
     description:
-      "Planuj śniadania, zupy i obiady z obsługą gotowania na 2 dni bez duplikowania zakupów.",
+      "Planuj śniadania, zupy i obiady z obsługą gotowania na 2 dni i automatycznym przeliczaniem porcji na liście zakupów.",
   },
   {
     icon: Sparkles,

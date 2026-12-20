@@ -166,7 +166,7 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
 3. **Wpis w planie (`MealPlanEntry`):**
    - Powiązanie z potrawą z bazy (`dishId`) lub szybki wpis własny/notatka (docelowo spójny z bazą potraw).
    - `servings` – liczba porcji na ten dzień (domyślnie z `Dish.defaultServings`, z możliwością szybkiej zmiany +/- lub mnożnikiem).
-   - `isLeftover` (flaga „Resztki / Dzień 2 z garnka”): przy użyciu akcji **„Kopiuj na następny dzień (na 2 dni)”** nowy wpis może zostać oznaczony jako `isLeftover = true` (domyślnie zaznaczone w modalu kopiowania). Lista zakupów pomija składniki wpisów z `isLeftover = true`, ponieważ składniki zostały już kupione na dzień 1. Użytkownik widzi na kafelku wyraźną etykietę „Dzień 2 (z wczoraj)” i może ją przełączyć.
+   - `isLeftover` (flaga „Resztki / Dzień 2 z garnka”): `servings` oznacza liczbę porcji zjadanych **danego dnia**. Przy użyciu akcji **„Kopiuj na następny dzień (na 2 dni)”** nowy wpis może zostać oznaczony jako `isLeftover = true` (domyślnie zaznaczone w modalu kopiowania). Lista zakupów sumuje porcje obu dni, gdy Dzień 1 mieści się w zakresie zakupów (wliczając powiązany Dzień 2 także tuż po `dateTo`), natomiast samodzielny wpis `isLeftover = true` bez Dnia 1 w zakresie jest pomijany, aby uniknąć podwójnego liczenia między tygodniami. Użytkownik widzi na kafelku wyraźną etykietę „Dzień 2 (z wczoraj)” i może ją przełączyć.
    - **Podgląd i szybkie ocenianie z kalendarza:** na karcie zaplanowanego posiłku powiązanego z bazą potraw widoczny jest kompaktowy wskaźnik średniej oceny Rodziny oraz przycisk szybkiego ocenienia (modal z wyborem 1–5 gwiazdek, bez komentarzy), a w modalu ręcznego wyboru potrawy wyświetlana jest średnia ocena każdej pozycji.
 4. **Menu akcji na karcie posiłku (przenoszenie, zamiana z bazy, ponowna generacja AI):**
    - **Przenoszenie na inny dzień / slot:** modal dostępny na desktopie i mobile z szybkim paskiem 7 dni bieżącego tygodnia, wyborem dowolnej daty oraz docelowego slotu. Gdy docelowy dzień i slot są już zajęte, użytkownik może wybrać **„Zamień miejscami”** (atomowy Swap) lub **„Dodaj obok”**. Gdy przenoszony wpis ma powiązany **Dzień 2** (`isLeftover = true`), dostępny jest domyślnie włączony przełącznik wspólnego przeniesienia obu dni. Na desktopie (`>= 768px`) dodatkowo działa przeciąganie **Drag & Drop** (gdy wykryta zostanie kolizja lub para 2-dniowa, otwiera modal z wybraną datą docelową).
@@ -222,7 +222,7 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
 
 #### User Stories
 - **US-E1:** Jako członek Rodziny chcę wygenerować listę zakupów na najbliższe 3 lub 7 dni (albo własny zakres dat), aby szybko zrobić zakupy na zaplanowane obiady.
-- **US-E2:** Jako członek Rodziny chcę, aby te same składniki z różnych dań zostały zsumowane i przeliczone (np. 600 g + 500 g = 1,1 kg), z pominięciem drugiego dnia gotowania na 2 dni.
+- **US-E2:** Jako członek Rodziny chcę, aby te same składniki z różnych dań zostały zsumowane i przeliczone (np. 600 g + 500 g = 1,1 kg), a dla dań gotowanych na 2 dni (`Dzień 1 + Dzień 2`) zsumowane zostały porcje obu dni (przy pominięciu samego `Dzień 2`, jeśli Dzień 1 był poza zakresem zakupów).
 - **US-E3:** Jako osoba robiąca zakupy w markecie chcę włączyć „Tryb Sklepu” z dużymi checkboxami pogrupowanymi po działach i móc dopisać produkty spoza planu (np. ręcznik papierowy), widząc odhaczenia zsynchronizowane z innymi domownikami.
 
 #### Szczegółowe wymagania
@@ -230,7 +230,8 @@ Aplikacja rozróżnia dwie role w ramach Rodziny (`Family`):
    - Szybkie presety: **„Najbliższe 3 dni”**, **„Najbliższe 7 dni”** oraz **„Własny zakres dat”** (`dateFrom` – `dateTo`).
    - Możliwość utworzenia nazwanej listy (np. „Zakupy 1–7 grudnia”) i przechowywania aktywnych/archiwalnych list w bazie Rodziny.
 2. **Algorytm agregacji składników:**
-   - Pobiera wszystkie `MealPlanEntry` dla `familyId` w zadanym zakresie dat, z pominięciem wpisów oznaczonych `isLeftover = true`.
+   - Pobiera wpisy `MealPlanEntry` dla `familyId` w zakresie `[dateFrom, dateTo]` oraz bufor `isLeftover = true` do 3 dni po `dateTo` (np. Dzień 1 w niedzielę, Dzień 2 w poniedziałek).
+   - Funkcja selekcji włącza wszystkie wpisy świeże (`isLeftover = false`) z zakresu `[dateFrom, dateTo]` oraz powiązane z nimi wpisy `isLeftover = true` tej samej potrawy (sumując porcje dzienne z obu dni, np. `4 + 4 = 8`), natomiast pomija osierocone wpisy `isLeftover = true` bez Dnia 1 w zakresie (aby nie dublować zakupów między tygodniami).
    - Dla każdego składnika wylicza skalowaną ilość: `amount * (entry.servings / dish.defaultServings)`.
    - Normalizuje nazwę składnika (trim, lowercase przy grupowaniu, z zachowaniem czytelnej nazwy wyświetlanej) oraz normalizuje jednostki bazowe:
      - masa: `kg` przeliczane tymczasowo na `g` (`* 1000`) do sumowania, a po zsumowaniu jeśli wynik `>= 1000 g` – konwersja z powrotem na `kg` (zaokrąglenie do 2 miejsc po przecinku),

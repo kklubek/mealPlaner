@@ -872,7 +872,7 @@ export function ShoppingClient({
         open={generatorOpen}
         onOpenChange={setGeneratorOpen}
         title="Nowa lista zakupów z planu"
-        description="Składniki są automatycznie skalowane do porcji, sumowane i przeliczane (g→kg, ml→l). Wpisy „Dzień 2 (z wczoraj)” są pomijane."
+        description="Składniki są automatycznie skalowane do porcji, sumowane i przeliczane (g→kg, ml→l). Dla dań na 2 dni sumowane są porcje z obu dni, gdy Dzień 1 mieści się w zakresie (sam Dzień 2 z poprzedniego zakresu jest pomijany)."
         className="sm:max-w-xl"
       >
         <div className="space-y-5">

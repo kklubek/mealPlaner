@@ -324,3 +324,16 @@ Realizujemy projekt etapami – **po jednym etapie na raz**, weryfikując każdy
 - [x] **Interfejs użytkownika (`/plan`):** Menu akcji `EntryActionsMenu`, Drag & Drop na desktopie, `MoveEntryDialog`, `SwapDishFromDbDialog`, `RegenerateEntryDialog` oraz integracja w `PlanClient`, `PlanPage` i `types.ts`.
 - [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`, `docs/05-CONTEXT.md`, `README.md`):** Podbicie wersji do `1.10.0`, wpis ADR-020 i aktualizacja architektury.
 - [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.
+
+---
+
+## Usprawnienia po v1: Poprawka sumowania porcji obu dni dla dań na 2 dni na Liście Zakupów
+
+- [x] **Specyfikacja (`docs/01-PRD.md`, `docs/02-ARCHITECTURE.md`, `docs/04-TASKS.md`):** Zaktualizowanie opisu `isLeftover` i algorytmu agregacji (sumowanie porcji Dzień 1 + Dzień 2, gdy Dzień 1 mieści się w zakresie dat, oraz pomijanie samego Dnia 2 spoza zakresu).
+- [x] **Silnik agregacji (`src/lib/shopping-aggregator.ts`):** Dodanie `MAX_LEFTOVER_LOOKAHEAD_DAYS`, `ShoppingRangeOptions`, `selectEntriesForShoppingRange` oraz aktualizacja `aggregateShoppingIngredients` z zachowaniem czystości modułu pod `node --test`.
+- [x] **Endpoint listy zakupów (`src/app/api/shopping-lists/route.ts`):** Pobranie wpisów w oknie `[dateFrom, dateTo + 3 dni]` (w tym `isLeftover`) i przekazanie zakresu `{ dateFrom, dateTo }` do `aggregateShoppingIngredients`.
+- [x] **Prompt Auto-Planera AI (`src/lib/ai/meal-plan-runner.ts`):** Doprecyzowanie, że `servings` to porcje dzienne (w oba dni dla dań 2-dniowych), a składniki w `newDishes` odpowiadają `defaultServings`.
+- [x] **Komunikaty UI (`plan-client.tsx`, `move-entry-dialog.tsx`, `shopping-client.tsx`, `auth-shell.tsx`):** Ujednolicenie opisów i podpowiedzi po polsku do nowej semantyki `Dzień 2`.
+- [x] **Testy jednostkowe (`src/lib/shopping-aggregator.test.ts`):** Pokrycie par 2-dniowych (`4+4=8`, `defaultServings=8`, różne porcje), granicy tygodnia (`dateTo + 1`), osieroconego `isLeftover`, odstępu dni i tego samego dnia.
+- [x] **Wersjonowanie, Changelog i dokumentacja (`package.json`, `CHANGELOG.md`, `src/lib/changelog.ts`, `README.md`, `docs/05-CONTEXT.md`):** Podbicie wersji do `1.10.1`, dodanie `ADR-021` (rewizja `ADR-006`) i aktualizacja README.
+- [x] **Weryfikacja końcowa:** `npm test`, `npx tsc --noEmit`, `npm run lint` oraz `npm run build` przechodzą bez błędów.

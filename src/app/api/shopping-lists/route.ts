@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { AuthError, requireFamilySession } from "@/lib/auth";
-import { formatPolishDayMonth, parseUtcDate } from "@/lib/date-utils";
-import { aggregateShoppingIngredients } from "@/lib/shopping-aggregator";
+import { addDays, formatPolishDayMonth, formatUtcDate, parseUtcDate } from "@/lib/date-utils";
+import {
+  aggregateShoppingIngredients,
+  MAX_LEFTOVER_LOOKAHEAD_DAYS,
+} from "@/lib/shopping-aggregator";
 import { apiError } from "@/lib/security";
 import { shoppingListGenerateSchema } from "@/lib/ai/schemas";
 
@@ -55,22 +58,28 @@ export async function POST(request: Request): Promise<NextResponse> {
     const { dateFrom, dateTo, title } = parsed.data;
     const fromDate = parseUtcDate(dateFrom);
     const toDate = parseUtcDate(dateTo);
+    const lookaheadToDate = parseUtcDate(
+      addDays(dateTo, MAX_LEFTOVER_LOOKAHEAD_DAYS),
+    );
 
     const mealEntries = await prisma.mealPlanEntry.findMany({
       where: {
         familyId: session.familyId,
-        isLeftover: false,
         dishId: { not: null },
         date: {
           gte: fromDate,
-          lte: toDate,
+          lte: lookaheadToDate,
         },
       },
       select: {
+        date: true,
+        slot: true,
+        dishId: true,
         servings: true,
         isLeftover: true,
         dish: {
           select: {
+            id: true,
             defaultServings: true,
             ingredients: {
               select: {
@@ -85,7 +94,13 @@ export async function POST(request: Request): Promise<NextResponse> {
       },
     });
 
-    const aggregatedItems = aggregateShoppingIngredients(mealEntries);
+    const aggregatedItems = aggregateShoppingIngredients(
+      mealEntries.map((entry) => ({
+        ...entry,
+        date: formatUtcDate(entry.date),
+      })),
+      { dateFrom, dateTo },
+    );
     const resolvedTitle =
       title ||
       (dateFrom === dateTo

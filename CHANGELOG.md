@@ -2,6 +2,16 @@
 
 Wszystkie istotne zmiany w aplikacji **Planer Posiłków** są dokumentowane w tym pliku zgodnie ze standardem [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/) oraz wersjonowaniem [SemVer](https://semver.org/lang/pl/).
 
+## [1.10.1] - 2026-12-20
+
+### Poprawki
+- **Sumowanie porcji obu dni dla posiłków na 2 dni na Liście Zakupów (`/shopping`, `/api/shopping-lists`):**
+  - Naprawiono błąd, w którym wpisy `Dzień 2` (`isLeftover = true`) były całkowicie pomijane podczas generowania listy zakupów, przez co dla dań gotowanych na 2 dni trafiały na listę porcje tylko z 1 dnia (lub połowa składników przy przepisach 2-dniowych).
+  - Rozbudowano `src/lib/shopping-aggregator.ts` o `selectEntriesForShoppingRange` i okno `MAX_LEFTOVER_LOOKAHEAD_DAYS = 3`: gdy Dzień 1 mieści się w zakresie `[dateFrom, dateTo]`, lista zakupów sumuje porcje obu dni (także gdy Dzień 2 wypada tuż po `dateTo`, np. niedziela → poniedziałek), a osierocony `Dzień 2` bez Dnia 1 w zakresie pozostaje pomijany.
+  - Rozszerzono `POST /api/shopping-lists` o pobieranie wpisów w oknie `[dateFrom, dateTo + 3 dni]` (bez zmiany zapisywanego `ShoppingList.dateTo`).
+  - Doprecyzowano instrukcje Auto-Planera AI (`src/lib/ai/meal-plan-runner.ts`), aby `servings` oznaczało zawsze porcje dzienne, a składniki w `newDishes` odpowiadały `defaultServings`.
+  - Zaktualizowano opisy i podpowiedzi `Dzień 2` w interfejsie (`PlanClient`, `MoveEntryDialog`, `ShoppingClient`, `AuthShell`) oraz testy jednostkowe w `src/lib/shopping-aggregator.test.ts`.
+
 ## [1.10.0] - 2026-12-19
 
 ### Nowości

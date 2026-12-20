@@ -14,6 +14,17 @@ export interface ChangelogRelease {
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {
+    version: "1.10.1",
+    date: "2026-12-20",
+    title: "Poprawka sumowania porcji dań na 2 dni na liście zakupów",
+    summary:
+      "Dla posiłków gotowanych na 2 dni (Dzień 1 + Dzień 2) lista zakupów sumuje teraz porcje z obu dni, dzięki czemu nie brakuje składników na drugi dzień.",
+    fixed: [
+      "Lista zakupów (src/lib/shopping-aggregator.ts, POST /api/shopping-lists) sumuje porcje obu dni, gdy Dzień 1 mieści się w wybranym zakresie dat (w tym gdy Dzień 2 wypada tuż po dateTo, np. niedziela → poniedziałek), a nadal pomija sam Dzień 2 spoza zakresu Dnia 1.",
+      "Doprecyzowano instrukcje Auto-Planera AI (servings jako porcje dzienne w oba dni, składniki dopasowane do defaultServings) oraz ujednolicono opisy i podpowiedzi „Dzień 2” w kalendarzu i generatorze listy zakupów.",
+    ],
+  },
+  {
     version: "1.10.0",
     date: "2026-12-19",
     title: "Przenoszenie potraw, zamiana z bazy i regeneracja wpisu AI w kalendarzu",
